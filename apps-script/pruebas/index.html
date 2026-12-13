@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Pruebas del backend</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; max-width: 60rem; }
+    .ok { color: #1d6b3a; }
+    .mal { color: #a12a1f; }
+    pre { white-space: pre-wrap; font-size: 12px; background: #f6f3ee; padding: .5rem; }
+  </style>
+</head>
+<body>
+  <div id="resultado">Cargando…</div>
+  <script src="simulador-gas.js"></script>
+  <script>
+    // Code.gs se carga como script normal para que sus funciones queden globales, igual que en Apps Script.
+    fetch('../Code.gs', { cache: 'no-store' })
+      .then((r) => { if (!r.ok) throw new Error('No pude leer Code.gs'); return r.text(); })
+      .then((codigo) => {
+        const s1 = document.createElement('script');
+        s1.textContent = codigo;
+        document.head.appendChild(s1);
+        const s2 = document.createElement('script');
+        s2.src = 'pruebas.js?' + Date.now();
+        document.body.appendChild(s2);
+      })
+      .catch((e) => { document.getElementById('resultado').textContent = 'Error: ' + e.message; });
+  </script>
+</body>
+</html>

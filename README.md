@@ -1,0 +1,112 @@
+# Finanzas personales
+
+App web instalable (PWA) para registrar gastos e ingresos desde el iPhone y ver un
+dashboard. Los datos viven en un Google Sheets propio; un proyecto de Google Apps Script
+hace de API.
+
+```
+iPhone (PWA)  ──fetch POST text/plain──▶  Apps Script (Web App)  ──▶  Google Sheets
+   cola local offline                      valida token + IDs           Transacciones = fuente de verdad
+```
+
+## Estado
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| 1 | Sheets + API en Apps Script | En prueba |
+| 2 | PWA: registrar gasto/ingreso, publicada e instalada | Pendiente |
+| 3 | Dashboard | Pendiente |
+| 4 | Editar/borrar, distribución, recurrentes, offline completo | Pendiente |
+
+## Estructura
+
+```
+apps-script/Code.gs          Backend completo (se pega en el editor de Apps Script)
+apps-script/pruebas/         Pruebas automáticas del backend con un simulador (no tocan tu Sheets)
+herramientas/probar-api.ps1  Prueba la API real de punta a punta (te pide el token oculto)
+docs/                        La PWA (GitHub Pages publica esta carpeta) — fase 2
+```
+
+## Datos en Google Sheets
+
+| Hoja | Qué contiene | ¿Quién escribe? |
+|---|---|---|
+| Transacciones | ID, Fecha, Tipo, Categoría, Contexto, Monto, Origen, Creado | La app (y el trigger de recurrentes) |
+| Config | Año (B1), categorías (A5↓), fuentes (C5↓), recurrentes (E:J), distribución (L:P) | Tú (año, categorías, fuentes) y la app (recurrentes, distribución) |
+| Enero … Diciembre | Balance, distribución, ingresos por fuente, gasto por categoría, listas del mes | Nadie: son fórmulas. `setup()` las regenera |
+| Resumen | 12 meses + indicadores del año | Nadie: son fórmulas |
+
+**Definiciones**
+- Balance = Ingresos − Gastos
+- Libre / Disponible = Ingresos − Gastos − Ahorrar − Invertir
+- Ahorrado / Invertido del año = suma de lo definido en la distribución de cada mes
+- Tasa de ahorro = (Ahorrado + Invertido) ÷ Ingresos
+
+## API (Web App)
+
+- `GET ?accion=ping` → diagnóstico sin token: `{ ok, version, hojaAccesible, tokenConfigurado }`.
+- `POST` con `Content-Type: text/plain` y cuerpo `{"token": "...", "accion": "...", "datos": {...}}`.
+  Así el navegador no hace *preflight* de CORS. `fetch` sigue solo la redirección de Google.
+
+| Acción | Datos | Respuesta |
+|---|---|---|
+| `verificar` | — | `{ ok }` si el token es correcto |
+| `agregar` | `{ txs: [tx…] }` (máx. 200) | `resultados[]` con `estado`: `creado` · `duplicado` · `error` |
+| `editar` | `{ tx }` | `estado: editado` o error `no_encontrado` |
+| `borrar` | `{ id }` | `estado: borrado` o `no_existia` |
+| `listarMes` | `{ anio, mes }` | `transacciones[]` (más reciente primero) |
+| `dashboard` | `{ anio, mes }` | `resumen`, `ranking[]`, `serie[12]` |
+| `getConfig` | — | año, categorías, fuentes, recurrentes, distribución |
+| `setDistribucion` | `{ anio, mes, gastar, ahorrar, invertir }` | crea o reemplaza ese mes |
+| `setRecurrentes` | `{ recurrentes: [{ id?, nombre, monto, categoria, dia, activo }] }` | reemplaza la tabla |
+
+`tx = { id, fecha: "AAAA-MM-DD", tipo: "Gasto"|"Ingreso", categoria, contexto, monto, origen? }`
+
+Errores: `{ ok: false, error: "codigo", mensaje: "explicación en español" }`.
+Apps Script siempre responde HTTP 200, así que la app revisa `ok`.
+
+**Seguridad**
+- Toda acción POST exige el token, que está guardado en las Propiedades del script (nunca en el código).
+- El token no va en la URL, solo en el cuerpo.
+- Los textos que empiezan con `=`, `+`, `-` o `@` se guardan como texto, nunca como fórmula.
+- **Idempotencia:** un ID ya registrado se ignora (`duplicado`). Por eso la cola offline puede reintentar sin miedo.
+
+## Mantenimiento
+
+### Actualizar el backend (cada vez que cambie `Code.gs`)
+1. Copia el contenido de `apps-script/Code.gs`.
+2. En el editor de Apps Script, abre `Código.gs`, selecciona todo (Ctrl+A) y pega (Ctrl+V). Guarda (Ctrl+S).
+3. Si cambió la estructura de hojas, ejecuta `setup()`. Nunca borra Transacciones.
+4. **Implementar → Gestionar implementaciones → ✏️ (Editar) → Versión: "Nueva versión" → Implementar.**
+   Así la URL se mantiene. *No* uses "Nueva implementación", porque crea otra URL.
+
+### Cambiar de año
+Edita `Config!B1`. Todas las hojas de mes y Resumen se recalculan. Transacciones guarda todos los años.
+
+### Agregar una categoría o fuente
+Escríbela debajo de la lista en Config (columna A o C). Aparece en las hojas de mes y la API la acepta.
+Si renombras una categoría, los movimientos antiguos conservan el nombre anterior.
+
+### Token
+- Ver el token: ejecuta `mostrarToken()` en el editor y mira el "Registro de ejecución".
+- Cambiarlo (por ejemplo, si alguien lo vio): ejecuta `regenerarToken()` y vuelve a ingresarlo en la app.
+
+### Pruebas
+- **Backend sin tocar el Sheets** (simulador, 29 pruebas):
+  ```powershell
+  python -m http.server 8765 --bind 127.0.0.1
+  ```
+  Luego abre `http://127.0.0.1:8765/apps-script/pruebas/` en el navegador. Debe decir "29 de 29 pruebas OK".
+- **API real** (desde la carpeta del proyecto):
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\herramientas\probar-api.ps1 -Url "https://script.google.com/macros/s/…/exec"
+  ```
+  Agrega `-Limpiar` para borrar los 3 movimientos de prueba.
+
+### Problemas conocidos
+- **"Service Spreadsheets failed while accessing document"** o fallos al autorizar: suele pasar con
+  varias cuentas de Google abiertas en el mismo navegador. Haz los pasos de Apps Script en una
+  ventana de incógnito con una sola cuenta. Después del cambio, vuelve a implementar con "Nueva versión".
+- Apps Script tarda entre 1 y 3 segundos por petición (a veces más si llevaba rato sin usarse).
+- El trigger de recurrentes corre una vez al día entre 6 y 7 a. m. (hora de Lima). El día 31 en un mes
+  corto se registra el último día del mes. Si borras a mano un recurrente ya registrado, no vuelve a crearse ese mes.

@@ -1,0 +1,9 @@
+# Nunca subir secretos ni datos locales
+.env
+*.local
+*.secret
+token*.txt
+.claude/
+.vscode/
+Thumbs.db
+desktop.ini
