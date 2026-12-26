@@ -4,6 +4,9 @@ App web instalable (PWA) para registrar gastos e ingresos desde el iPhone y ver 
 dashboard. Los datos viven en un Google Sheets propio; un proyecto de Google Apps Script
 hace de API.
 
+- **App:** https://juanpablocy.github.io/finanzas/
+- **Código:** https://github.com/juanpablocy/finanzas (público: no contiene URL del Web App, token ni datos)
+
 ```
 iPhone (PWA)  ──fetch POST text/plain──▶  Apps Script (Web App)  ──▶  Google Sheets
    cola local offline                      valida token + IDs           Transacciones = fuente de verdad
@@ -14,7 +17,7 @@ iPhone (PWA)  ──fetch POST text/plain──▶  Apps Script (Web App)  ─�
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | Sheets + API en Apps Script | ✅ Completada (probada contra el Sheets real) |
-| 2 | PWA: registrar gasto/ingreso, publicada e instalada | En prueba (falta publicar e instalar) |
+| 2 | PWA: registrar gasto/ingreso, publicada e instalada | Publicada; en prueba en el iPhone |
 | 3 | Dashboard | Pendiente |
 | 4 | Editar/borrar, distribución, recurrentes, offline completo | Pendiente |
 
@@ -96,6 +99,17 @@ Apps Script siempre responde HTTP 200, así que la app revisa `ok`.
 3. Si cambió la estructura de hojas, ejecuta `setup()`. Nunca borra Transacciones.
 4. **Implementar → Gestionar implementaciones → ✏️ (Editar) → Versión: "Nueva versión" → Implementar.**
    Así la URL se mantiene. *No* uses "Nueva implementación", porque crea otra URL.
+
+### Instalar en el iPhone
+1. Abre https://juanpablocy.github.io/finanzas/ en **Safari**.
+2. Toca **Compartir** (cuadrado con flecha; en iOS recientes puede estar dentro del menú ··· ) →
+   **Agregar a inicio** (o "Añadir a pantalla de inicio") → **Agregar**.
+3. Abre la app **desde el ícono** (no desde Safari: la app instalada tiene su propio almacenamiento)
+   y pega la URL del Web App y el token en la pantalla Conectar.
+
+Para pasar los datos al iPhone sin escribir la URL a mano: envíate **solo la URL** (por correo o chat a ti
+mismo) y escribe el token a mano (20 caracteres sin letras confusas). Si te envías también el token,
+borra ese mensaje después.
 
 ### Publicar un cambio de la app
 1. **Sube `VERSION` en `docs/sw.js`** (por ejemplo, de 2.0.0 a 2.0.1). Si no lo haces, los iPhone siguen usando la versión guardada.
