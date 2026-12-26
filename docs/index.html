@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="es-PE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Finanzas</title>
+  <meta name="description" content="Registro rápido de gastos e ingresos">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f3f0e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12110f" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Finanzas">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <div class="app" id="app" data-tipo="Gasto">
+
+    <header class="barra">
+      <span class="marca">Finanzas</span>
+      <div class="barra__acciones">
+        <button class="sync" id="btn-sync" type="button" hidden></button>
+        <button class="enlace" id="btn-ajustes" type="button">Ajustes</button>
+      </div>
+    </header>
+
+    <div class="aviso" id="aviso" role="status" aria-live="polite" hidden>
+      <strong class="aviso__titulo"></strong>
+      <span class="aviso__detalle"></span>
+    </div>
+
+    <!-- ============ Registrar ============ -->
+    <main class="vista vista--registro" id="vista-registro" hidden>
+      <div class="tipo" role="radiogroup" aria-label="Tipo de movimiento">
+        <button type="button" role="radio" data-tipo="Gasto" aria-checked="true">Gasto</button>
+        <button type="button" role="radio" data-tipo="Ingreso" aria-checked="false">Ingreso</button>
+      </div>
+
+      <div class="monto" id="monto" aria-live="polite">
+        <span class="monto__moneda">S/</span><span class="monto__cifra" id="monto-cifra">0</span>
+      </div>
+
+      <div class="categorias" id="categorias" role="radiogroup" aria-label="Categoría"></div>
+
+      <div class="detalles">
+        <label class="fecha">
+          <span class="fecha__texto" id="fecha-texto">Hoy</span>
+          <input type="date" id="fecha" aria-label="Fecha">
+        </label>
+        <input class="contexto" id="contexto" type="text" maxlength="200" autocomplete="off"
+               autocapitalize="sentences" enterkeyhint="done" placeholder="Contexto (opcional)" aria-label="Contexto">
+      </div>
+
+      <div class="teclado" id="teclado">
+        <button type="button" data-tecla="1">1</button>
+        <button type="button" data-tecla="2">2</button>
+        <button type="button" data-tecla="3">3</button>
+        <button type="button" data-tecla="4">4</button>
+        <button type="button" data-tecla="5">5</button>
+        <button type="button" data-tecla="6">6</button>
+        <button type="button" data-tecla="7">7</button>
+        <button type="button" data-tecla="8">8</button>
+        <button type="button" data-tecla="9">9</button>
+        <button type="button" data-tecla=".">.</button>
+        <button type="button" data-tecla="0">0</button>
+        <button type="button" data-tecla="borrar" aria-label="Borrar (mantén presionado para borrar todo)">⌫</button>
+      </div>
+
+      <button class="guardar" id="btn-guardar" type="button" disabled>Guardar</button>
+    </main>
+
+    <!-- ============ Conectar ============ -->
+    <main class="vista vista--conectar" id="vista-conectar" hidden>
+      <h1 class="titulo">Conecta tu Sheets</h1>
+      <p class="texto">Esta app guarda tus movimientos en tu propio Google Sheets. Para conectarla
+        necesita dos datos: la <b>URL del Web App</b> (termina en <code>/exec</code>) y tu <b>token</b>.</p>
+      <p class="texto texto--tenue">Pega los dos juntos aquí abajo, en cualquier orden. Se guardan solo en este dispositivo.</p>
+      <textarea class="campo" id="conectar-texto" rows="5" autocomplete="off" autocapitalize="off"
+                autocorrect="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec&#10;ABCD-EFGH-JKMN-PQRS-TUVW"></textarea>
+      <p class="mensaje-error" id="conectar-error" role="alert" hidden></p>
+      <button class="guardar" id="btn-conectar" type="button">Conectar</button>
+      <button class="enlace enlace--centro" id="btn-cancelar-conexion" type="button" hidden>Cancelar</button>
+    </main>
+
+    <!-- ============ Ajustes ============ -->
+    <main class="vista vista--ajustes" id="vista-ajustes" hidden>
+      <section class="seccion">
+        <h2 class="rotulo">Conexión</h2>
+        <p class="fila"><span>Web App</span><span class="tenue" id="ajustes-url"></span></p>
+        <button class="fila fila--boton" id="btn-probar" type="button">Probar conexión</button>
+        <button class="fila fila--boton" id="btn-catalogo" type="button">Actualizar categorías desde el Sheets</button>
+        <button class="fila fila--boton" id="btn-cambiar-conexion" type="button">Cambiar URL o token</button>
+        <button class="fila fila--boton fila--peligro" id="btn-desconectar" type="button">Desconectar este dispositivo</button>
+      </section>
+
+      <section class="seccion">
+        <h2 class="rotulo">Por enviar</h2>
+        <p class="fila tenue" id="ajustes-sin-pendientes">Todo está enviado.</p>
+        <ul class="lista" id="ajustes-pendientes"></ul>
+        <button class="fila fila--boton" id="btn-sincronizar" type="button" hidden>Enviar ahora</button>
+      </section>
+
+      <section class="seccion" id="seccion-rechazados" hidden>
+        <h2 class="rotulo">No aceptados por el servidor</h2>
+        <ul class="lista" id="ajustes-rechazados"></ul>
+      </section>
+
+      <section class="seccion">
+        <h2 class="rotulo">Acerca de</h2>
+        <p class="fila"><span>Versión</span><span class="tenue" id="ajustes-version">…</span></p>
+        <p class="fila tenue">Tus datos viven en tu Google Sheets. En este dispositivo solo se guardan la conexión,
+          las categorías y lo que falta enviar.</p>
+      </section>
+    </main>
+
+  </div>
+</body>
+</html>

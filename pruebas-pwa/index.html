@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Pruebas de la PWA</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 1.5rem; display: flex; gap: 2rem; align-items: flex-start; }
+    #resultado { flex: 1; min-width: 20rem; }
+    iframe { width: 390px; height: 780px; border: 1px solid #ccc; flex: none; }
+    body.solo-app { margin: 0; display: block; }
+    body.solo-app #resultado { display: none; }
+    body.solo-app iframe { width: 100vw; height: 100vh; border: 0; }
+    .ok { color: #1d6b3a; } .mal { color: #a12a1f; }
+    pre { white-space: pre-wrap; font-size: 12px; background: #f6f3ee; padding: .5rem; }
+  </style>
+</head>
+<body>
+  <div id="resultado">Cargando…</div>
+  <iframe id="app" title="App"></iframe>
+  <script src="../apps-script/pruebas/simulador-gas.js"></script>
+  <script>
+    fetch('../apps-script/Code.gs', { cache: 'no-store' })
+      .then((r) => r.text())
+      .then((codigo) => {
+        const s1 = document.createElement('script');
+        s1.textContent = codigo;
+        document.head.appendChild(s1);
+        const s2 = document.createElement('script');
+        s2.src = 'pruebas.js?' + Date.now();
+        document.body.appendChild(s2);
+      });
+  </script>
+</body>
+</html>

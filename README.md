@@ -14,7 +14,7 @@ iPhone (PWA)  ──fetch POST text/plain──▶  Apps Script (Web App)  ─�
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | Sheets + API en Apps Script | ✅ Completada (probada contra el Sheets real) |
-| 2 | PWA: registrar gasto/ingreso, publicada e instalada | Pendiente |
+| 2 | PWA: registrar gasto/ingreso, publicada e instalada | En prueba (falta publicar e instalar) |
 | 3 | Dashboard | Pendiente |
 | 4 | Editar/borrar, distribución, recurrentes, offline completo | Pendiente |
 
@@ -24,8 +24,25 @@ iPhone (PWA)  ──fetch POST text/plain──▶  Apps Script (Web App)  ─�
 apps-script/Code.gs          Backend completo (se pega en el editor de Apps Script)
 apps-script/pruebas/         Pruebas automáticas del backend con un simulador (no tocan tu Sheets)
 herramientas/probar-api.ps1  Prueba la API real de punta a punta (te pide el token oculto)
-docs/                        La PWA (GitHub Pages publica esta carpeta) — fase 2
+herramientas/servidor-local.py  Servidor local sin caché para desarrollo y pruebas
+herramientas/generar-iconos.py  Regenera los íconos PNG (sin librerías externas)
+docs/                        La PWA (GitHub Pages publica esta carpeta)
+  index.html · css/app.css · js/*.js · sw.js · manifest.webmanifest · icons/
+pruebas-pwa/                 Pruebas de punta a punta de la PWA contra el backend simulado
 ```
+
+## La app (PWA)
+
+- HTML, CSS y JavaScript sin frameworks ni compilación (módulos ES nativos).
+- **Registrar:** monto con teclado propio → categoría → Guardar. Fecha (hoy por defecto) y contexto opcionales.
+- **Conectar:** se pega la URL del Web App y el token (en cualquier orden, en un solo texto). Se guardan
+  solo en el dispositivo (`localStorage`), nunca en el código.
+- **Cola local:** todo movimiento se guarda primero en el dispositivo y luego se envía. Si no hay internet,
+  queda pendiente y se envía al abrir la app o cuando vuelve la conexión (iOS no permite enviar en segundo plano).
+  Los rechazados por el servidor (por ejemplo, una categoría que ya no existe) se apartan en Ajustes para reintentar o descartar.
+- **Service worker:** guarda la app en el dispositivo para que abra sin internet. Las llamadas a la API nunca pasan por él.
+- **Diseño:** estilo "libro de cuentas": papel y tinta, líneas finas, números en serif, sin sombras.
+  Modo oscuro automático. Gasto en bermellón, ingreso en verde.
 
 ## Datos en Google Sheets
 
@@ -80,6 +97,12 @@ Apps Script siempre responde HTTP 200, así que la app revisa `ok`.
 4. **Implementar → Gestionar implementaciones → ✏️ (Editar) → Versión: "Nueva versión" → Implementar.**
    Así la URL se mantiene. *No* uses "Nueva implementación", porque crea otra URL.
 
+### Publicar un cambio de la app
+1. **Sube `VERSION` en `docs/sw.js`** (por ejemplo, de 2.0.0 a 2.0.1). Si no lo haces, los iPhone siguen usando la versión guardada.
+2. Haz el commit y `git push`. GitHub Pages publica en uno o dos minutos.
+3. En el iPhone, cierra la app por completo y ábrela. La versión nueva se descarga en esa apertura y se usa
+   desde la siguiente. En Ajustes → Versión se ve cuál tienes.
+
 ### Cambiar de año
 Edita `Config!B1`. Todas las hojas de mes y Resumen se recalculan. Transacciones guarda todos los años.
 
@@ -92,11 +115,13 @@ Si renombras una categoría, los movimientos antiguos conservan el nombre anteri
 - Cambiarlo (por ejemplo, si alguien lo vio): ejecuta `regenerarToken()` y vuelve a ingresarlo en la app.
 
 ### Pruebas
-- **Backend sin tocar el Sheets** (simulador, 29 pruebas):
+- **Servidor local** (sin caché, así siempre ves la última versión):
   ```powershell
-  python -m http.server 8765 --bind 127.0.0.1
+  python herramientas/servidor-local.py
   ```
-  Luego abre `http://127.0.0.1:8765/apps-script/pruebas/` en el navegador. Debe decir "29 de 29 pruebas OK".
+  - Backend con simulador: `http://127.0.0.1:8765/apps-script/pruebas/` → "29 de 29 pruebas OK"
+  - App de punta a punta: `http://127.0.0.1:8765/pruebas-pwa/` → "18 de 18 pruebas OK"
+  - Ver la app conectada al backend simulado: `http://127.0.0.1:8765/pruebas-pwa/?ver=1`
 - **API real** (desde la carpeta del proyecto):
   ```powershell
   powershell -ExecutionPolicy Bypass -File .\herramientas\probar-api.ps1 -Url "https://script.google.com/macros/s/…/exec"
