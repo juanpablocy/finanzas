@@ -13,7 +13,7 @@ iPhone (PWA)  ──fetch POST text/plain──▶  Apps Script (Web App)  ─�
 
 | Fase | Contenido | Estado |
 |---|---|---|
-| 1 | Sheets + API en Apps Script | En prueba |
+| 1 | Sheets + API en Apps Script | ✅ Completada (probada contra el Sheets real) |
 | 2 | PWA: registrar gasto/ingreso, publicada e instalada | Pendiente |
 | 3 | Dashboard | Pendiente |
 | 4 | Editar/borrar, distribución, recurrentes, offline completo | Pendiente |
@@ -104,6 +104,9 @@ Si renombras una categoría, los movimientos antiguos conservan el nombre anteri
   Agrega `-Limpiar` para borrar los 3 movimientos de prueba.
 
 ### Problemas conocidos
+- La configuración regional queda en "México" (`es_MX`): Google Sheets no ofrece Perú. No cambia nada:
+  los montos se ven como `S/ 1,234.50`.
+- `setup()` solo borra hojas sobrantes si están totalmente vacías. Si queda una "Hoja 1", bórrala a mano.
 - **"Service Spreadsheets failed while accessing document"** o fallos al autorizar: suele pasar con
   varias cuentas de Google abiertas en el mismo navegador. Haz los pasos de Apps Script en una
   ventana de incógnito con una sola cuenta. Después del cambio, vuelve a implementar con "Nueva versión".
