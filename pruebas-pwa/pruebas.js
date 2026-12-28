@@ -1,6 +1,7 @@
 /* Pruebas de punta a punta de la PWA: la app real (docs/) dentro de un iframe,
  * hablando con el backend real (Code.gs) que corre sobre el simulador de Apps Script.
- * Abre: http://127.0.0.1:8765/pruebas-pwa/        (añade ?ver=1 para solo mirar la app conectada)
+ * Abre: http://127.0.0.1:8765/pruebas-pwa/        (añade ?ver=1 para solo mirar la app conectada,
+ *        o ?ver=1&datos=1 para verla con un año de movimientos inventados)
  */
 /* global __simulador, setup, generarToken, regenerarToken, doPost, PropertiesService */
 (async function () {
@@ -8,7 +9,7 @@
   const URL_API = 'https://script.google.com/macros/s/AKfycbPRUEBA_local-123/exec';
   const estado = __simulador.estado;
   const frame = document.getElementById('app');
-  const red = { modo: 'ok', llamadas: 0 };
+  const red = { modo: 'ok', llamadas: 0, demoras: [] };
   let d;
   let w;
   let erroresApp = [];
@@ -22,7 +23,7 @@
 
   window.__apiSimulada = async (url, opciones) => {
     red.llamadas++;
-    await new Promise((r) => setTimeout(r, 15));
+    await new Promise((r) => setTimeout(r, red.demoras.length ? red.demoras.shift() : 15));
     if (red.modo === 'offline' || url !== URL_API) throw new TypeError('Failed to fetch');
     const salida = doPost({ postData: { contents: opciones.body } });
     if (red.modo === 'perder-respuesta') { red.modo = 'ok'; throw new TypeError('Failed to fetch'); }
@@ -84,11 +85,33 @@
     try { await fn(); resultados.push({ nombre, ok: true }); } catch (e) { resultados.push({ nombre, ok: false, error: e.stack || String(e) }); }
   }
 
+  const api = (accion, datos) => {
+    const r = JSON.parse(doPost({ postData: { contents: JSON.stringify({ token: token(), accion, datos }) } }).getContent());
+    if (!r.ok) throw new Error(r.mensaje);
+    return r;
+  };
+  /** Datos inventados, solo para mirar el diseño del Resumen. */
+  function sembrarEjemplo() {
+    const f = new Date();
+    const pesos = { Comida: 310, Transporte: 145, Compras: 220, Entretenimiento: 90, Suscripciones: 45, Salud: 60, Educación: 130, Otros: 25 };
+    const txs = [];
+    for (let m = 1; m <= f.getMonth() + 1; m++) {
+      const fecha = f.getFullYear() + '-' + String(m).padStart(2, '0') + '-01';
+      const tx = (tipo, categoria, monto) => txs.push({ id: 'ejemplo-' + m + '-' + categoria.replace(/[^a-z]/gi, ''), fecha, tipo, categoria, contexto: '', monto });
+      tx('Ingreso', 'Sueldo', 1300);
+      if (m % 3 === 0) tx('Ingreso', 'Propina', 250);
+      Object.keys(pesos).forEach((c, i) => tx('Gasto', c, Math.round(pesos[c] * (0.7 + ((m * 7 + i * 5) % 11) / 12) * 100) / 100));
+    }
+    const mal = api('agregar', { txs }).resultados.filter((r) => r.estado !== 'creado');
+    if (mal.length) throw new Error(JSON.stringify(mal[0]));
+  }
+
   // ---------------------------------------------------------- modo "solo mirar"
   w = null;
   localStorage.clear();
   if (/ver=1/.test(location.search)) {
     localStorage.setItem('fin.v1.conexion', JSON.stringify({ url: URL_API, token: token() }));
+    if (/datos=1/.test(location.search)) sembrarEjemplo();
     document.body.classList.add('solo-app');
     await cargarApp();
     return;
@@ -322,12 +345,140 @@
     igual(filasTx().length, 10);
   });
 
-  await prueba('desconectar borra la URL y el token del dispositivo', async () => {
+  // ---- Resumen (fase 3)
+  const hoy = new Date();
+  const anio = hoy.getFullYear();
+  const mes = hoy.getMonth() + 1;
+  const NOMBRES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+  const iso = (m, dia) => anio + '-' + String(m).padStart(2, '0') + '-' + String(dia).padStart(2, '0');
+  const plano = (sel) => texto(sel).replace(/\s/g, ' ');
+  const cargado = () => esperar(() => texto('#resumen-estado').startsWith('Actualizado:'), 'resumen actualizado');
+  const otroMes = mes === 1 ? 2 : mes - 1;
+  let n = 0;
+  const poner = (fecha, tipo, categoria, monto) => api('agregar', { txs: [{ id: 'panel-prueba-' + (++n), fecha, tipo, categoria, contexto: '', monto }] });
+
+  await prueba('Resumen: disponible, recibido, gastado y ranking cuadran con el Sheets', async () => {
+    filasTx().forEach((f) => api('borrar', { id: f[0] }));
+    poner(iso(mes, 1), 'Ingreso', 'Sueldo', 1500);
+    poner(iso(mes, 1), 'Gasto', 'Transporte', 50.25);
+    poner(iso(mes, 1), 'Gasto', 'Comida', 100.1);
+    poner(iso(mes, 1), 'Gasto', 'Comida', 100.2);
+    poner(iso(otroMes, 1), 'Ingreso', 'Propina', 40);
+    poner(iso(otroMes, 1), 'Gasto', 'Salud', 90);
+    poner((anio - 1) + '-12-31', 'Gasto', 'Otros', 777);
+    clic('#nav [data-vista="resumen"]');
+    verdad(visible('vista-resumen') && !visible('vista-registro'), 'vista');
+    await cargado();
+    igual(texto('#mes-texto'), NOMBRES[mes - 1] + ' ' + anio);
+    igual(texto('#cifra-disponible'), '1,249.45');
+    igual(plano('#cifra-recibido'), 'S/ 1,500.00');
+    igual(plano('#cifra-gastado'), 'S/ 250.55');
+    igual(qa('.puesto').map((p) => p.querySelector('.puesto__nombre').textContent + ' ' + p.querySelector('.puesto__parte').textContent), ['Comida 80 %', 'Transporte 20 %']);
+    igual(qa('.puesto__barra')[0].style.width, '100%');
+    verdad(Math.abs(parseFloat(qa('.puesto__barra')[1].style.width) - 25.09) < 0.1, qa('.puesto__barra')[1].style.width);
+  });
+
+  await prueba('Resumen: la distribución del mes se descuenta de Disponible', async () => {
+    api('setDistribucion', { anio, mes, gastar: 900, ahorrar: 200, invertir: 100 });
+    clic('#resumen-actualizar');
+    await esperar(() => texto('#cifra-disponible') === '949.45', 'disponible con distribución');
+    verdad(plano('#nota-disponible').includes('S/ 300.00'), texto('#nota-disponible'));
+    api('setDistribucion', { anio, mes, gastar: 0, ahorrar: 0, invertir: 0 });
+  });
+
+  await prueba('Resumen: tocar un mes en el gráfico cambia todo el resumen; saldo negativo se explica', async () => {
+    q('#grafico [data-mes="' + otroMes + '"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    igual(texto('#mes-texto'), NOMBRES[otroMes - 1] + ' ' + anio);
+    igual(plano('#cifra-gastado'), 'S/ 90.00', 'gastado inmediato desde la serie');
+    igual(qa('.puesto').length, 0, 'no muestra el ranking de otro mes');
+    await cargado();
+    igual(texto('#cifra-disponible'), '−50.00');
+    igual(texto('#nota-disponible'), 'Gastaste más de lo que recibiste.');
+    igual(qa('.puesto__nombre').map((e) => e.textContent), ['Salud']);
+    igual(q('#grafico [data-mes="' + otroMes + '"]').getAttribute('aria-pressed'), 'true');
+  });
+
+  await prueba('Resumen: gráfico y tabla del año tienen los 12 meses y el total', async () => {
+    igual(qa('#grafico [data-mes]').length, 12);
+    igual(qa('#grafico .serie').length, 4, 'solo dibuja lo que tiene datos');
+    igual(qa('#tabla-cuerpo tr').length, 12);
+    igual(Array.from(q('#tabla-pie tr').children).map((c) => c.textContent), ['Total', '1,540.00', '340.55', '1,199.45']);
+  });
+
+  await prueba('Resumen: flechas cruzan de año y no pasan de diciembre', async () => {
+    for (let i = 0; i < otroMes; i++) clic('#mes-anterior');
+    igual(texto('#mes-texto'), 'Diciembre ' + (anio - 1));
+    await cargado();
+    igual(plano('#cifra-gastado'), 'S/ 777.00');
+    for (let i = 0; i < 12; i++) clic('#mes-siguiente');
+    igual(texto('#mes-texto'), 'Diciembre ' + anio);
+    verdad(q('#mes-siguiente').disabled, 'flecha siguiente deshabilitada');
+    await cargado();
+    if (mes !== 12) { q('#grafico [data-mes="' + mes + '"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await cargado(); }
+    igual(texto('#cifra-disponible'), '1,249.45');
+  });
+
+  await prueba('Resumen: una respuesta lenta de otro mes no pisa el mes que se está mirando', async () => {
+    red.demoras = [250, 15];
+    q('#grafico [data-mes="' + otroMes + '"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    q('#grafico [data-mes="' + mes + '"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await espera(400);
+    igual(texto('#mes-texto'), NOMBRES[mes - 1] + ' ' + anio);
+    igual(texto('#cifra-disponible'), '1,249.45');
+    verdad(texto('#resumen-estado').startsWith('Actualizado:'), texto('#resumen-estado'));
+  });
+
+  await prueba('Resumen: sin internet muestra lo último guardado y lo dice; avisa lo que falta enviar', async () => {
+    red.modo = 'offline';
+    clic('#nav [data-vista="registro"]');
+    teclear('10');
+    elegir('Comida');
+    clic('#btn-guardar');
+    await esperar(() => q('.aviso').classList.contains('aviso--cola'), 'aviso');
+    clic('#nav [data-vista="resumen"]');
+    igual(texto('#cifra-disponible'), '1,249.45', 'copia local al instante');
+    await esperar(() => q('#resumen-estado').classList.contains('estado--error'), 'error visible');
+    verdad(texto('#resumen-estado').includes('Estás viendo los datos de hoy'), texto('#resumen-estado'));
+    verdad(texto('#resumen-estado').includes('Falta enviar 1 movimiento'), texto('#resumen-estado'));
+    igual(texto('#resumen-actualizar'), 'Reintentar');
+  });
+
+  await prueba('Resumen: Reintentar envía lo pendiente primero y ya lo suma', async () => {
+    red.modo = 'ok';
+    clic('#resumen-actualizar');
+    await cargado();
+    igual(ls('cola').length, 0);
+    igual(texto('#cifra-disponible'), '1,239.45');
+  });
+
+  await prueba('Resumen: mes sin datos y sin copia, sin internet: mensaje claro, sin cifras falsas', async () => {
+    red.modo = 'offline';
+    for (let i = 0; i < mes + 12; i++) clic('#mes-anterior');
+    await esperar(() => q('#resumen-estado').classList.contains('estado--error'), 'error');
+    igual([texto('#cifra-disponible'), texto('#cifra-recibido'), texto('#ranking-vacio')], ['–', '–', 'Sin datos de este mes.']);
+    red.modo = 'ok';
+    clic('#resumen-actualizar');
+    await cargado();
+    igual(texto('#ranking-vacio'), 'Sin gastos en este mes.');
+  });
+
+  await prueba('Resumen: Ajustes → Listo vuelve al Resumen; nada queda más ancho que la pantalla', async () => {
+    clic('#btn-ajustes');
+    clic('#btn-ajustes');
+    verdad(visible('vista-resumen'), 'vuelve al Resumen');
+    q('#tabla-anual').open = true;
+    verdad(d.documentElement.scrollWidth <= w.innerWidth, d.documentElement.scrollWidth + ' > ' + w.innerWidth);
+    q('#tabla-anual').open = false;
+  });
+
+  await prueba('desconectar borra la URL, el token y los resúmenes del dispositivo', async () => {
     w.confirm = () => true;
     clic('#btn-ajustes');
     clic('#btn-desconectar');
     verdad(visible('vista-conectar'), 'vuelve a Conectar');
     igual(ls('conexion'), null);
+    igual(ls('panel'), null, 'resúmenes borrados');
+    verdad(q('#nav').hidden, 'sin navegación');
     verdad(q('#btn-cancelar-conexion').hidden, 'sin cancelar si no hay conexión');
   });
 

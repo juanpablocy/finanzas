@@ -17,8 +17,8 @@ iPhone (PWA)  ──fetch POST text/plain──▶  Apps Script (Web App)  ─�
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | Sheets + API en Apps Script | ✅ Completada (probada contra el Sheets real) |
-| 2 | PWA: registrar gasto/ingreso, publicada e instalada | Publicada; en prueba en el iPhone |
-| 3 | Dashboard | Pendiente |
+| 2 | PWA: registrar gasto/ingreso, publicada e instalada | ✅ Completada (confirmada en el iPhone, incluido el modo avión) |
+| 3 | Resumen: disponible, ranking por categoría y tendencia del año | Lista; falta probarla en el iPhone |
 | 4 | Editar/borrar, distribución, recurrentes, offline completo | Pendiente |
 
 ## Estructura
@@ -38,6 +38,9 @@ pruebas-pwa/                 Pruebas de punta a punta de la PWA contra el backen
 
 - HTML, CSS y JavaScript sin frameworks ni compilación (módulos ES nativos).
 - **Registrar:** monto con teclado propio → categoría → Guardar. Fecha (hoy por defecto) y contexto opcionales.
+- **Resumen:** Disponible, Recibido y Gastado del mes; ranking por categoría; ingresos y gastos de los 12 meses
+  (gráfico y tabla). El mes se cambia con las flechas o tocándolo en el gráfico. Antes de pedir los totales se envía
+  lo pendiente. Guarda en el dispositivo una copia de los últimos 24 meses vistos, para mostrarla al instante y sin internet.
 - **Conectar:** se pega la URL del Web App y el token (en cualquier orden, en un solo texto). Se guardan
   solo en el dispositivo (`localStorage`), nunca en el código.
 - **Cola local:** todo movimiento se guarda primero en el dispositivo y luego se envía. Si no hay internet,
@@ -45,7 +48,8 @@ pruebas-pwa/                 Pruebas de punta a punta de la PWA contra el backen
   Los rechazados por el servidor (por ejemplo, una categoría que ya no existe) se apartan en Ajustes para reintentar o descartar.
 - **Service worker:** guarda la app en el dispositivo para que abra sin internet. Las llamadas a la API nunca pasan por él.
 - **Diseño:** estilo "libro de cuentas": papel y tinta, líneas finas, números en serif, sin sombras.
-  Modo oscuro automático. Gasto en bermellón, ingreso en verde.
+  Modo oscuro automático. Gasto en bermellón, ingreso en verde. Los colores del gráfico (`--serie-*` en `app.css`)
+  se verificaron con un simulador de daltonismo; si los cambias, vuelve a comprobarlos.
 
 ## Datos en Google Sheets
 
@@ -134,8 +138,9 @@ Si renombras una categoría, los movimientos antiguos conservan el nombre anteri
   python herramientas/servidor-local.py
   ```
   - Backend con simulador: `http://127.0.0.1:8765/apps-script/pruebas/` → "29 de 29 pruebas OK"
-  - App de punta a punta: `http://127.0.0.1:8765/pruebas-pwa/` → "18 de 18 pruebas OK"
+  - App de punta a punta: `http://127.0.0.1:8765/pruebas-pwa/` → "28 de 28 pruebas OK"
   - Ver la app conectada al backend simulado: `http://127.0.0.1:8765/pruebas-pwa/?ver=1`
+    (con `?ver=1&datos=1` aparece un año de movimientos inventados)
 - **API real** (desde la carpeta del proyecto):
   ```powershell
   powershell -ExecutionPolicy Bypass -File .\herramientas\probar-api.ps1 -Url "https://script.google.com/macros/s/…/exec"

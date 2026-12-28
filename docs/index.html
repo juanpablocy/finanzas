@@ -77,6 +77,54 @@
       <button class="guardar" id="btn-guardar" type="button" disabled>Guardar</button>
     </main>
 
+    <!-- ============ Resumen ============ -->
+    <main class="vista vista--resumen" id="vista-resumen" hidden>
+      <div class="mes">
+        <button class="mes__flecha" id="mes-anterior" type="button" aria-label="Mes anterior">←</button>
+        <h1 class="mes__texto" id="mes-texto" aria-live="polite"></h1>
+        <button class="mes__flecha" id="mes-siguiente" type="button" aria-label="Mes siguiente">→</button>
+      </div>
+
+      <section class="disponible">
+        <h2 class="rotulo">Disponible</h2>
+        <p class="disponible__cifra"><span class="disponible__moneda">S/</span><span id="cifra-disponible">–</span></p>
+        <p class="disponible__nota" id="nota-disponible"></p>
+      </section>
+      <dl class="pareja">
+        <div><dt class="rotulo">Recibido</dt><dd id="cifra-recibido">–</dd></div>
+        <div><dt class="rotulo">Gastado</dt><dd id="cifra-gastado">–</dd></div>
+      </dl>
+
+      <section class="seccion">
+        <h2 class="rotulo">En qué se fue</h2>
+        <p class="fila tenue" id="ranking-vacio" hidden></p>
+        <ol class="ranking" id="ranking"></ol>
+      </section>
+
+      <section class="seccion">
+        <h2 class="rotulo" id="tendencia-titulo">Ingresos y gastos</h2>
+        <div class="leyenda" aria-live="polite">
+          <strong class="leyenda__mes" id="leyenda-mes"></strong>
+          <span class="leyenda__serie leyenda__serie--ingresos">Ingresos <b id="leyenda-ingresos"></b></span>
+          <span class="leyenda__serie leyenda__serie--gastos">Gastos <b id="leyenda-gastos"></b></span>
+        </div>
+        <div class="grafico" id="grafico"></div>
+        <details class="tabla" id="tabla-anual">
+          <summary>Ver como tabla</summary>
+          <table>
+            <thead><tr><th scope="col">S/</th><th scope="col">Ingresos</th><th scope="col">Gastos</th><th scope="col">Balance</th></tr></thead>
+            <tbody id="tabla-cuerpo"></tbody>
+            <tfoot id="tabla-pie"></tfoot>
+          </table>
+        </details>
+      </section>
+
+      <div class="estado">
+        <p id="resumen-estado" role="status"></p>
+        <button class="enlace" id="resumen-actualizar" type="button">Actualizar</button>
+      </div>
+    </main>
+
     <!-- ============ Conectar ============ -->
     <main class="vista vista--conectar" id="vista-conectar" hidden>
       <h1 class="titulo">Conecta tu Sheets</h1>
@@ -117,9 +165,14 @@
         <h2 class="rotulo">Acerca de</h2>
         <p class="fila"><span>Versión</span><span class="tenue" id="ajustes-version">…</span></p>
         <p class="fila tenue">Tus datos viven en tu Google Sheets. En este dispositivo solo se guardan la conexión,
-          las categorías y lo que falta enviar.</p>
+          las categorías, lo que falta enviar y una copia de los últimos resúmenes que viste.</p>
       </section>
     </main>
+
+    <nav class="nav" id="nav" aria-label="Secciones" hidden>
+      <button type="button" data-vista="registro">Registrar</button>
+      <button type="button" data-vista="resumen">Resumen</button>
+    </nav>
 
   </div>
 </body>

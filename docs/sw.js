@@ -3,7 +3,7 @@
  * Así el iPhone descarga la versión nueva (se aplica la próxima vez que abras la app).
  * Las llamadas a la API (script.google.com) nunca pasan por aquí: van siempre a la red.
  */
-const VERSION = '2.0.0';
+const VERSION = '3.0.0';
 const CACHE = 'finanzas-' + VERSION;
 const ARCHIVOS = [
   './',
@@ -12,6 +12,7 @@ const ARCHIVOS = [
   'js/app.js',
   'js/api.js',
   'js/cola.js',
+  'js/resumen.js',
   'js/almacen.js',
   'js/formato.js',
   'manifest.webmanifest',

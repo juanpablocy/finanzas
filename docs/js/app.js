@@ -2,6 +2,7 @@
 import { leer, escribir, borrar } from './almacen.js';
 import { llamar, ErrorRed } from './api.js';
 import * as cola from './cola.js';
+import * as resumen from './resumen.js';
 import { formatearSoles, agruparMiles, fechaHoy, etiquetaFecha, uuid } from './formato.js';
 
 const CATEGORIAS_POR_DEFECTO = ['Compras', 'Comida', 'Transporte', 'Consumibles', 'Entretenimiento',
@@ -13,6 +14,7 @@ const $ = (id) => document.getElementById(id);
 const el = {};
 const estado = {
   vista: null,
+  vistaPrevia: 'registro',
   tipo: leer('tipo', 'Gasto') === 'Ingreso' ? 'Ingreso' : 'Gasto',
   monto: '',
   categoria: null,
@@ -27,10 +29,11 @@ function iniciar() {
   ['app', 'btn-sync', 'btn-ajustes', 'aviso', 'monto', 'monto-cifra', 'categorias', 'fecha', 'fecha-texto',
     'contexto', 'teclado', 'btn-guardar', 'conectar-texto', 'conectar-error', 'btn-conectar',
     'btn-cancelar-conexion', 'ajustes-url', 'ajustes-pendientes', 'ajustes-sin-pendientes', 'ajustes-rechazados',
-    'seccion-rechazados', 'btn-sincronizar', 'ajustes-version']
+    'seccion-rechazados', 'btn-sincronizar', 'ajustes-version', 'nav']
     .forEach((id) => { el[id] = $(id); });
 
   cola.configurar({ obtenerConexion: conexion, alCambiar: pintarSync });
+  resumen.configurar({ obtenerConexion: conexion });
   enlazarEventos();
   pintarTipo();
   pintarMonto();
@@ -95,7 +98,11 @@ function enlazarEventos() {
     e.preventDefault();
   });
 
-  el['btn-ajustes'].addEventListener('click', () => mostrarVista(estado.vista === 'ajustes' ? 'registro' : 'ajustes'));
+  el['btn-ajustes'].addEventListener('click', () => mostrarVista(estado.vista === 'ajustes' ? estado.vistaPrevia : 'ajustes'));
+  el.nav.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-vista]');
+    if (b && b.dataset.vista !== estado.vista) mostrarVista(b.dataset.vista);
+  });
   el['btn-sync'].addEventListener('click', () => sincronizarConAviso());
   el.aviso.addEventListener('click', ocultarAviso);
 
@@ -125,14 +132,16 @@ function enlazarEventos() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     if (!estado.fechaElegida) { estado.fecha = fechaHoy(); pintarFecha(); }
-    sincronizarEnSilencio();
+    if (estado.vista === 'resumen') resumen.abrir(); // también envía lo pendiente
+    else sincronizarEnSilencio();
   });
 }
 
 // ------------------------------------------------------------ vistas
 function mostrarVista(nombre) {
+  if (nombre === 'registro' || nombre === 'resumen') estado.vistaPrevia = nombre;
   estado.vista = nombre;
-  ['registro', 'conectar', 'ajustes'].forEach((v) => { $('vista-' + v).hidden = v !== nombre; });
+  ['registro', 'resumen', 'conectar', 'ajustes'].forEach((v) => { $('vista-' + v).hidden = v !== nombre; });
   const conectado = !!conexion();
   el['btn-ajustes'].hidden = nombre === 'conectar';
   el['btn-ajustes'].textContent = nombre === 'ajustes' ? 'Listo' : 'Ajustes';
@@ -141,7 +150,14 @@ function mostrarVista(nombre) {
     el['conectar-error'].hidden = true;
     el['conectar-texto'].value = '';
   }
+  el.nav.hidden = nombre === 'conectar';
+  el.nav.querySelectorAll('[data-vista]').forEach((b) => {
+    if (b.dataset.vista === nombre) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   if (nombre === 'registro') pintarCategorias();
+  if (nombre === 'resumen') resumen.abrir();
+  else resumen.cerrar();
   if (nombre === 'ajustes') pintarAjustes();
   window.scrollTo(0, 0);
 }
@@ -322,6 +338,7 @@ function pintarSync() {
   else if (rech) b.textContent = rech === 1 ? '1 con error' : rech + ' con error';
   b.hidden = !(n || rech) || estado.vista === 'conectar';
   if (estado.vista === 'ajustes') pintarAjustes();
+  resumen.pintar();
 }
 
 // ------------------------------------------------------------ conexión
@@ -358,6 +375,7 @@ async function conectar() {
   boton.textContent = 'Conectando…';
   try {
     await llamar(datos, 'verificar', {});
+    if (anterior && anterior.url !== datos.url) resumen.olvidar(); // otro Sheets: sus datos no se mezclan
     escribir('conexion', { url: datos.url, token: datos.token });
     try { await actualizarCatalogo(); } catch (e) { /* se reintenta al abrir */ }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -399,6 +417,8 @@ function desconectar() {
     : '¿Borrar la URL y el token de este dispositivo? Tus datos en el Sheets no se tocan.';
   if (!window.confirm(pregunta)) return;
   ['conexion', 'catalogo', 'cola', 'rechazados'].forEach(borrar);
+  resumen.olvidar();
+  estado.vistaPrevia = 'registro';
   mostrarVista('conectar');
   pintarSync();
 }
