@@ -19,7 +19,7 @@ iPhone (PWA)  ──fetch POST text/plain──▶  Apps Script (Web App)  ─�
 | 1 | Sheets + API en Apps Script | ✅ Completada (probada contra el Sheets real) |
 | 2 | PWA: registrar gasto/ingreso, publicada e instalada | ✅ Completada (confirmada en el iPhone, incluido el modo avión) |
 | 3 | Resumen: disponible, ranking por categoría y tendencia del año | ✅ Completada |
-| 4 | Editar/borrar, distribución, recurrentes, offline completo | Lista; falta probarla en el iPhone y activar el trigger |
+| 4 | Editar/borrar, distribución, recurrentes, offline completo | ✅ Completada (confirmada en el iPhone) |
 
 ## Estructura
 
