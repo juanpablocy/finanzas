@@ -3,7 +3,7 @@
  * Abre: http://127.0.0.1:8765/pruebas-pwa/        (añade ?ver=1 para solo mirar la app conectada,
  *        o ?ver=1&datos=1 para verla con un año de movimientos inventados)
  */
-/* global __simulador, setup, generarToken, regenerarToken, doPost, PropertiesService */
+/* global __simulador, setup, generarToken, regenerarToken, doPost, PropertiesService, procesarRecurrentes_ */
 (async function () {
   'use strict';
   const URL_API = 'https://script.google.com/macros/s/AKfycbPRUEBA_local-123/exec';
@@ -100,6 +100,12 @@
       const tx = (tipo, categoria, monto) => txs.push({ id: 'ejemplo-' + m + '-' + categoria.replace(/[^a-z]/gi, ''), fecha, tipo, categoria, contexto: '', monto });
       tx('Ingreso', 'Sueldo', 1300);
       if (m % 3 === 0) tx('Ingreso', 'Propina', 250);
+      if (m === f.getMonth() + 1) {
+        api('setDistribucion', { anio: f.getFullYear(), mes: m, gastar: 1200, ahorrar: 150, invertir: 50 });
+        api('setRecurrentes', { recurrentes: [{ id: 'r1', nombre: 'Netflix', monto: 44.9, categoria: 'Suscripciones', dia: 5, activo: true }, { id: 'r2', nombre: 'Gimnasio', monto: 120, categoria: 'Salud', dia: 28, activo: false }] });
+        procesarRecurrentes_(fecha.slice(0, 8) + '05');
+        txs.push({ id: 'ejemplo-hoy', fecha: hoyIso(), tipo: 'Gasto', categoria: 'Comida', contexto: 'Menú con Ana', monto: 15.5 });
+      }
       Object.keys(pesos).forEach((c, i) => tx('Gasto', c, Math.round(pesos[c] * (0.7 + ((m * 7 + i * 5) % 11) / 12) * 100) / 100));
     }
     const mal = api('agregar', { txs }).resultados.filter((r) => r.estado !== 'creado');
@@ -471,13 +477,292 @@
     q('#tabla-anual').open = false;
   });
 
+  // ---- Movimientos, edición, distribución y recurrentes (fase 4)
+  const hoyDia = iso(mes, hoy.getDate());
+  const fila = (id) => filasTx().find((f) => f[0] === id);
+  const filaIso = (f) => new Date(f[1].getTime() - 5 * 3600e3).toISOString().slice(0, 10);
+  const listaLista = () => esperar(() => texto('#mov-estado').startsWith('Actualizado:'), 'movimientos actualizados');
+  const irA = (v) => clic('#nav [data-vista="' + v + '"]');
+  const montos = () => qa('#mov-lista .mov__monto').map((e) => e.textContent.replace(/\s/g, ' '));
+  const titulo = (t) => esperar(() => texto('.aviso__titulo') === t, t);
+  const escribirEn = (sel, v) => { q(sel).value = v; q(sel).dispatchEvent(new w.Event(/^SELECT$/.test(q(sel).tagName) ? 'change' : 'input', { bubbles: true })); };
+  let idA;
+
+  await prueba('Movimientos: lista del mes por día, lo más reciente primero', async () => {
+    filasTx().forEach((f) => api('borrar', { id: f[0] }));
+    poner(hoyDia, 'Gasto', 'Comida', 12.5);
+    idA = 'panel-prueba-' + n;
+    poner(hoyDia, 'Ingreso', 'Propina', 80);
+    poner(iso(otroMes, 3), 'Gasto', 'Salud', 33);
+    if (texto('#mes-texto') !== NOMBRES[mes - 1] + ' ' + anio) for (let i = 0; i < mes + 12; i++) clic('#mes-siguiente');
+    igual(texto('#mes-texto'), NOMBRES[mes - 1] + ' ' + anio);
+    irA('movimientos');
+    await listaLista();
+    igual(qa('.dia__titulo').map((e) => e.textContent), ['Hoy']);
+    igual(montos().slice().sort(), ['+ S/ 80.00', 'S/ 12.50']);
+  });
+
+  await prueba('Movimientos: editar cambia el Sheets y conserva lo que estabas escribiendo en Registrar', async () => {
+    irA('registro');
+    teclear('77');
+    irA('movimientos');
+    await listaLista();
+    clic('[data-id="' + idA + '"]');
+    verdad(visible('vista-registro') && !q('#edicion').hidden && q('#nav').hidden && q('#btn-ajustes').hidden, 'editor');
+    igual([texto('#monto-cifra'), texto('#btn-guardar')], ['12.5', 'Guardar cambios']);
+    igual(q('[data-categoria="Comida"]').getAttribute('aria-checked'), 'true');
+    borrarMonto();
+    teclear('20.9');
+    elegir('Transporte');
+    q('#contexto').value = 'Taxi';
+    clic('#btn-guardar');
+    verdad(visible('vista-movimientos'), 'vuelve a la lista');
+    await titulo('Cambios guardados ✓');
+    const f = fila(idA);
+    igual([f[3], f[4], f[5]], ['Transporte', 'Taxi', 20.9]);
+    igual(filasTx().length, 3, 'no crea otra fila');
+    await listaLista();
+    verdad(montos().includes('S/ 20.90') && !montos().includes('S/ 12.50'), montos().join());
+    irA('registro');
+    igual([texto('#monto-cifra'), q('#edicion').hidden], ['77', true]);
+    borrarMonto();
+  });
+
+  await prueba('Movimientos: cancelar no cambia nada; editar la fecha lo pasa a otro mes', async () => {
+    irA('movimientos');
+    await listaLista();
+    clic('[data-id="' + idA + '"]');
+    teclear('5');
+    clic('#btn-cancelar-edicion');
+    igual(fila(idA)[5], 20.9);
+    clic('[data-id="' + idA + '"]');
+    q('#fecha').value = iso(otroMes, 7);
+    q('#fecha').dispatchEvent(new w.Event('change'));
+    clic('#btn-guardar');
+    igual(q('[data-id="' + idA + '"]'), null, 'sale de este mes al instante');
+    await titulo('Cambios guardados ✓');
+    igual(filaIso(fila(idA)), iso(otroMes, 7));
+  });
+
+  await prueba('sin internet: editar y borrar se ven al instante y se envían al volver la conexión', async () => {
+    poner(hoyDia, 'Gasto', 'Compras', 50);
+    const idB = 'panel-prueba-' + n;
+    poner(hoyDia, 'Gasto', 'Compras', 60);
+    const idC = 'panel-prueba-' + n;
+    await espera(60);
+    clic('#mov-actualizar');
+    await esperar(() => q('[data-id="' + idC + '"]'), 'lista con los nuevos');
+    await listaLista();
+    red.modo = 'offline';
+    w.confirm = () => true;
+    clic('[data-id="' + idB + '"]');
+    borrarMonto();
+    teclear('55');
+    clic('#btn-guardar');
+    await esperar(() => ls('cambios').length === 1 && q('.aviso').classList.contains('aviso--cola'), 'edición en cola');
+    clic('[data-id="' + idC + '"]');
+    clic('#btn-borrar-mov');
+    await esperar(() => ls('cambios').length === 2, 'borrado en cola');
+    verdad(montos().includes('S/ 55.00') && !montos().includes('S/ 60.00'), montos().join());
+    verdad(q('[data-id="' + idB + '"]').textContent.includes('por enviar'), 'marcado por enviar');
+    igual([fila(idB)[5], !!fila(idC)], [50, true], 'el Sheets aún no cambia');
+    await esperar(() => texto('#btn-sync') === '2 por enviar', '2 por enviar');
+    red.modo = 'ok';
+    w.dispatchEvent(new w.Event('online'));
+    await esperar(() => ls('cambios').length === 0, 'enviado');
+    igual([fila(idB)[5], fila(idC)], [55, undefined]);
+  });
+
+  await prueba('sin internet: corregir o borrar un gasto que nunca salió del teléfono', async () => {
+    const antes = filasTx().length;
+    red.modo = 'offline';
+    irA('registro');
+    teclear('11'); elegir('Otros'); clic('#btn-guardar');
+    teclear('22'); elegir('Otros'); clic('#btn-guardar');
+    await esperar(() => q('.aviso').classList.contains('aviso--cola') && ls('cola').length === 2, 'dos en cola');
+    irA('movimientos');
+    const [a, b] = ls('cola');
+    clic('[data-id="' + a.id + '"]');
+    borrarMonto(); teclear('111'); clic('#btn-guardar');
+    clic('[data-id="' + b.id + '"]');
+    clic('#btn-borrar-mov');
+    igual(q('[data-id="' + b.id + '"]'), null);
+    await esperar(() => q('#mov-estado').classList.contains('estado--error'), 'fin del intento');
+    red.modo = 'ok';
+    clic('#mov-actualizar');
+    await esperar(() => ls('cola').length + ls('cambios').length === 0, 'enviado');
+    await listaLista();
+    igual(filasTx().length, antes + 1);
+    igual(fila(a.id)[5], 111);
+    igual(fila(b.id), undefined, 'el borrado no aparece en el Sheets');
+  });
+
+  await prueba('corregir un gasto mientras se está enviando: gana la corrección, sin duplicar', async () => {
+    const antes = filasTx().length;
+    irA('registro');
+    red.demoras = [200];
+    teclear('30'); elegir('Comida'); clic('#btn-guardar');
+    irA('movimientos');
+    const id = ls('cola')[0].id;
+    clic('[data-id="' + id + '"]');
+    borrarMonto(); teclear('31'); clic('#btn-guardar');
+    await esperar(() => ls('cola').length + ls('cambios').length === 0, 'enviado');
+    igual([filasTx().length, fila(id)[5]], [antes + 1, 31]);
+    await listaLista();
+    verdad(montos().includes('S/ 31.00') && !montos().includes('S/ 30.00'), montos().join());
+  });
+
+  await prueba('respuesta perdida al borrar: el reintento termina bien', async () => {
+    const id = filasTx().find((f) => f[5] === 31)[0];
+    clic('[data-id="' + id + '"]');
+    red.modo = 'perder-respuesta';
+    clic('#btn-borrar-mov');
+    await esperar(() => ls('cambios').length === 0, 'cola vacía');
+    igual(fila(id), undefined);
+    igual(ls('rechazados') || [], []);
+  });
+
+  await prueba('editar algo que ya no existe en el Sheets: avisa y se puede descartar', async () => {
+    await listaLista();
+    const id = filasTx().find((f) => f[5] === 111)[0];
+    api('borrar', { id });
+    clic('[data-id="' + id + '"]');
+    teclear('1');
+    clic('#btn-guardar');
+    await titulo('El Sheets no lo aceptó');
+    igual(ls('cambios').length, 0, 'no traba la cola');
+    clic('#btn-ajustes');
+    verdad(texto('#ajustes-rechazados').includes('Editar: ') && texto('.lista__motivo').includes('No encontré'), texto('#ajustes-rechazados'));
+    clic('[data-accion="descartar"]');
+    igual(ls('rechazados').length, 0);
+    clic('#btn-ajustes');
+  });
+
+  await prueba('un gasto rechazado se puede corregir y enviar', async () => {
+    const cfg = estado.libro.getSheetByName('Config');
+    const celda = cfg.getRange('A5:A13').getValues().findIndex((f) => f[0] === 'Educación') + 5;
+    cfg.getRange(celda, 1).setValue('Estudios');
+    irA('registro');
+    teclear('44'); elegir('Educación'); clic('#btn-guardar');
+    await titulo('El Sheets no lo aceptó');
+    const id = ls('rechazados')[0].id;
+    clic('#btn-ajustes');
+    clic('[data-accion="corregir"]');
+    elegir('Otros');
+    clic('#btn-guardar');
+    await titulo('Cambios guardados ✓');
+    igual([fila(id)[3], fila(id)[5], ls('rechazados').length], ['Otros', 44, 0]);
+    cfg.getRange(celda, 1).setValue('Educación');
+    verdad(visible('vista-ajustes'), 'vuelve a Ajustes');
+    clic('#btn-ajustes');
+  });
+
+  await prueba('Distribución: se define desde Resumen, descuenta Disponible y llega a Config', async () => {
+    filasTx().forEach((f) => api('borrar', { id: f[0] }));
+    poner(hoyDia, 'Ingreso', 'Sueldo', 1000);
+    poner(hoyDia, 'Gasto', 'Comida', 120);
+    irA('resumen');
+    await cargado();
+    verdad(q('#dist-cifras').hidden, 'sin definir');
+    clic('#dist-abrir');
+    igual(plano('#dist-recibido'), 'S/ 1,000.00');
+    escribirEn('#campo-gastar', '600');
+    escribirEn('#campo-ahorrar', '250,5');
+    escribirEn('#campo-invertir', 'abc');
+    clic('#btn-guardar-dist');
+    verdad(texto('#dist-error').includes('invertir'), texto('#dist-error'));
+    escribirEn('#campo-invertir', '1,100');
+    igual([texto('#dist-resto-nombre'), plano('#dist-resto')], ['Repartiste de más', 'S/ 950.50']);
+    escribirEn('#campo-invertir', '100');
+    igual([texto('#dist-resto-nombre'), plano('#dist-resto')], ['Sin repartir', 'S/ 49.50']);
+    clic('#btn-guardar-dist');
+    verdad(visible('vista-resumen'), 'vuelve al Resumen');
+    igual(texto('#cifra-disponible'), '529.50', 'se ve al instante');
+    await titulo('Guardado ✓');
+    igual(api('getConfig', {}).distribucion.find((x) => x.anio === anio && x.mes === mes), { anio, mes, gastar: 600, ahorrar: 250.5, invertir: 100 });
+    await cargado();
+    igual([texto('#cifra-disponible'), plano('#dist-nota')], ['529.50', 'Te quedan S/ 480.00 de lo que pensabas gastar.']);
+  });
+
+  await prueba('Recurrentes: crear, pausar y eliminar; el servidor los registra solo si están activos', async () => {
+    clic('#btn-ajustes');
+    clic('#btn-recurrentes');
+    verdad(q('#btn-rec-nuevo').disabled, 'espera a leer el Sheets antes de permitir cambios');
+    await esperar(() => !q('#btn-rec-nuevo').disabled, 'tabla leída');
+    clic('#btn-rec-nuevo');
+    clic('#btn-rec-guardar');
+    verdad(!q('#rec-error').hidden, 'pide nombre');
+    escribirEn('#rec-nombre', 'Netflix');
+    escribirEn('#rec-monto', '44.90');
+    escribirEn('#rec-categoria', 'Suscripciones');
+    escribirEn('#rec-dia', '1');
+    verdad(texto('#rec-nota-dia').includes('Este mes ya llegó a ese día'), texto('#rec-nota-dia'));
+    clic('#btn-rec-guardar');
+    await titulo('Guardado ✓');
+    const [r] = api('getConfig', {}).recurrentes;
+    igual([r.nombre, r.monto, r.categoria, r.dia, r.activo], ['Netflix', 44.9, 'Suscripciones', 1, true]);
+    igual(plano('#rec-estado'), 'Total al mes: S/ 44.90.');
+    clic('#rec-lista [data-id="' + r.id + '"]');
+    q('#rec-activo').checked = false;
+    clic('#btn-rec-guardar');
+    await esperar(() => api('getConfig', {}).recurrentes[0].activo === false, 'en pausa');
+    igual(procesarRecurrentes_(iso(mes, 1)).registrados, 0);
+    await esperar(() => ls('cambios').length === 0, 'enviado');
+    clic('#rec-lista [data-id="' + r.id + '"]');
+    q('#rec-activo').checked = true;
+    clic('#btn-rec-guardar');
+    await esperar(() => api('getConfig', {}).recurrentes[0].activo === true, 'activo');
+    igual(procesarRecurrentes_(iso(mes, 1)).registrados, 1);
+    igual(procesarRecurrentes_(iso(mes, 1)).registrados, 0, 'sin duplicar');
+  });
+
+  await prueba('Recurrentes: sin internet se agrega sobre la tabla conocida y no se pierde lo anterior', async () => {
+    await esperar(() => ls('cambios').length === 0, 'enviado');
+    red.modo = 'offline';
+    clic('#btn-rec-nuevo');
+    escribirEn('#rec-nombre', 'Gimnasio');
+    escribirEn('#rec-monto', '120');
+    escribirEn('#rec-categoria', 'Salud');
+    clic('#btn-rec-guardar');
+    await esperar(() => q('.aviso').classList.contains('aviso--cola'), 'en cola');
+    igual(qa('#rec-lista .mov').length, 2);
+    red.modo = 'ok';
+    clic('#btn-sync');
+    await titulo('Todo enviado ✓');
+    igual(api('getConfig', {}).recurrentes.map((x) => x.nombre), ['Netflix', 'Gimnasio']);
+    clic('#rec-lista [data-id="' + api('getConfig', {}).recurrentes[1].id + '"]');
+    clic('#btn-rec-eliminar');
+    await titulo('Eliminado ✓');
+    igual(api('getConfig', {}).recurrentes.map((x) => x.nombre), ['Netflix']);
+    clic('#btn-ajustes');
+    clic('#btn-ajustes');
+  });
+
+  await prueba('el gasto recurrente aparece en Movimientos, marcado, y se puede editar sin perder el origen', async () => {
+    irA('movimientos');
+    await listaLista();
+    const b = qa('#mov-lista .mov').find((x) => x.textContent.includes('recurrente'));
+    verdad(b && b.textContent.includes('Netflix'), 'Netflix marcado como recurrente');
+    const id = b.dataset.id;
+    b.click();
+    borrarMonto(); teclear('50'); clic('#btn-guardar');
+    await titulo('Cambios guardados ✓');
+    igual([fila(id)[5], fila(id)[6]], [50, 'recurrente']);
+  });
+
+  await prueba('montos escritos a mano: punto, coma, miles y errores', async () => {
+    const { leerMonto } = await import('/docs/js/formato.js');
+    igual(['', '12', '12.5', '12,5', '1,200', '1,200.50', 'S/ 35', '.5', '-3', '1.2.3', 'abc', '12345678'].map(leerMonto),
+      [0, 12, 12.5, 12.5, 1200, 1200.5, 35, 0.5, null, null, null, null]);
+  });
+
   await prueba('desconectar borra la URL, el token y los resúmenes del dispositivo', async () => {
     w.confirm = () => true;
     clic('#btn-ajustes');
     clic('#btn-desconectar');
     verdad(visible('vista-conectar'), 'vuelve a Conectar');
     igual(ls('conexion'), null);
-    igual(ls('panel'), null, 'resúmenes borrados');
+    igual([ls('panel'), ls('movs'), ls('catalogo'), ls('cambios')], [null, null, null, null], 'copias borradas');
     verdad(q('#nav').hidden, 'sin navegación');
     verdad(q('#btn-cancelar-conexion').hidden, 'sin cancelar si no hay conexión');
   });

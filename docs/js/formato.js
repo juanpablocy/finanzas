@@ -43,3 +43,14 @@ export function uuid() {
   const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
   return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
 }
+
+/** Monto escrito a mano: "1200", "1,200.50", "S/ 35,9" → número. Vacío → 0. Inválido o negativo → null. */
+export function leerMonto(texto) {
+  let t = String(texto).replace(/^\s*S\//i, '').replace(/\s/g, '');
+  if (t === '') return 0;
+  if (/^\d+,\d{1,2}$/.test(t)) t = t.replace(',', '.'); // algunos teclados solo ofrecen la coma decimal
+  t = t.replace(/,/g, '');
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(t)) return null;
+  const n = Math.round(parseFloat(t) * 100) / 100;
+  return n <= 9999999.99 ? n : null;
+}

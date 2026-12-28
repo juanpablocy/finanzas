@@ -18,8 +18,8 @@ iPhone (PWA)  ──fetch POST text/plain──▶  Apps Script (Web App)  ─�
 |---|---|---|
 | 1 | Sheets + API en Apps Script | ✅ Completada (probada contra el Sheets real) |
 | 2 | PWA: registrar gasto/ingreso, publicada e instalada | ✅ Completada (confirmada en el iPhone, incluido el modo avión) |
-| 3 | Resumen: disponible, ranking por categoría y tendencia del año | Lista; falta probarla en el iPhone |
-| 4 | Editar/borrar, distribución, recurrentes, offline completo | Pendiente |
+| 3 | Resumen: disponible, ranking por categoría y tendencia del año | ✅ Completada |
+| 4 | Editar/borrar, distribución, recurrentes, offline completo | Lista; falta probarla en el iPhone y activar el trigger |
 
 ## Estructura
 
@@ -41,11 +41,15 @@ pruebas-pwa/                 Pruebas de punta a punta de la PWA contra el backen
 - **Resumen:** Disponible, Recibido y Gastado del mes; ranking por categoría; ingresos y gastos de los 12 meses
   (gráfico y tabla). El mes se cambia con las flechas o tocándolo en el gráfico. Antes de pedir los totales se envía
   lo pendiente. Guarda en el dispositivo una copia de los últimos 24 meses vistos, para mostrarla al instante y sin internet.
+- **Movimientos:** lista del mes por día. Tocar uno lo abre en la pantalla de registro para corregirlo o borrarlo.
+- **Distribución:** cuánto gastar, ahorrar e invertir en el mes (Resumen → Distribución del mes). Ahorrar e invertir se descuentan de Disponible.
+- **Recurrentes:** Ajustes → Gastos recurrentes. La app solo edita la tabla de Config; quien los registra es el
+  trigger diario de Apps Script (se activa una vez, ver Mantenimiento).
 - **Conectar:** se pega la URL del Web App y el token (en cualquier orden, en un solo texto). Se guardan
   solo en el dispositivo (`localStorage`), nunca en el código.
-- **Cola local:** todo movimiento se guarda primero en el dispositivo y luego se envía. Si no hay internet,
+- **Cola local:** todo (movimientos nuevos, ediciones, borrados, distribución y recurrentes) se guarda primero en el dispositivo y luego se envía. Si no hay internet,
   queda pendiente y se envía al abrir la app o cuando vuelve la conexión (iOS no permite enviar en segundo plano).
-  Los rechazados por el servidor (por ejemplo, una categoría que ya no existe) se apartan en Ajustes para reintentar o descartar.
+  Los rechazados por el servidor (por ejemplo, una categoría que ya no existe) se apartan en Ajustes para corregir, reintentar o descartar.
 - **Service worker:** guarda la app en el dispositivo para que abra sin internet. Las llamadas a la API nunca pasan por él.
 - **Diseño:** estilo "libro de cuentas": papel y tinta, líneas finas, números en serif, sin sombras.
   Modo oscuro automático. Gasto en bermellón, ingreso en verde. Los colores del gráfico (`--serie-*` en `app.css`)
@@ -104,6 +108,14 @@ Apps Script siempre responde HTTP 200, así que la app revisa `ok`.
 4. **Implementar → Gestionar implementaciones → ✏️ (Editar) → Versión: "Nueva versión" → Implementar.**
    Así la URL se mantiene. *No* uses "Nueva implementación", porque crea otra URL.
 
+### Activar los gastos recurrentes (una sola vez)
+1. En el editor de Apps Script, elige la función `instalarTrigger` y toca **Ejecutar**.
+2. El "Registro de ejecución" debe decir "Listo: procesarRecurrentes() correrá todos los días entre las 6 y 7 a. m.".
+3. En el menú izquierdo, **Activadores** (ícono de reloj) debe mostrar uno solo, de `procesarRecurrentes`.
+
+Para no esperar a la mañana siguiente, ejecuta `procesarRecurrentes` a mano: nunca duplica.
+Si un recurrente falla (por ejemplo, su categoría ya no existe), Google envía un correo de aviso.
+
 ### Instalar en el iPhone
 1. Abre https://juanpablocy.github.io/finanzas/ en **Safari**.
 2. Toca **Compartir** (cuadrado con flecha; en iOS recientes puede estar dentro del menú ··· ) →
@@ -116,7 +128,7 @@ mismo) y escribe el token a mano (20 caracteres sin letras confusas). Si te env�
 borra ese mensaje después.
 
 ### Publicar un cambio de la app
-1. **Sube `VERSION` en `docs/sw.js`** (por ejemplo, de 2.0.0 a 2.0.1). Si no lo haces, los iPhone siguen usando la versión guardada.
+1. **Sube `VERSION` en `docs/sw.js`** (por ejemplo, de 4.0.0 a 4.0.1). Si no lo haces, los iPhone siguen usando la versión guardada.
 2. Haz el commit y `git push`. GitHub Pages publica en uno o dos minutos.
 3. En el iPhone, cierra la app por completo y ábrela. La versión nueva se descarga en esa apertura y se usa
    desde la siguiente. En Ajustes → Versión se ve cuál tienes.
@@ -138,7 +150,7 @@ Si renombras una categoría, los movimientos antiguos conservan el nombre anteri
   python herramientas/servidor-local.py
   ```
   - Backend con simulador: `http://127.0.0.1:8765/apps-script/pruebas/` → "29 de 29 pruebas OK"
-  - App de punta a punta: `http://127.0.0.1:8765/pruebas-pwa/` → "28 de 28 pruebas OK"
+  - App de punta a punta: `http://127.0.0.1:8765/pruebas-pwa/` → "42 de 42 pruebas OK"
   - Ver la app conectada al backend simulado: `http://127.0.0.1:8765/pruebas-pwa/?ver=1`
     (con `?ver=1&datos=1` aparece un año de movimientos inventados)
 - **API real** (desde la carpeta del proyecto):

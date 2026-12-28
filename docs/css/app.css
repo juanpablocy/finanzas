@@ -83,6 +83,9 @@ code { font-family: var(--mono); font-size: 0.9em; }
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
+/* Al editar no hay barra de navegación: el botón Guardar respeta el borde inferior del iPhone */
+.app--editando { padding-bottom: env(safe-area-inset-bottom); }
+
 /* ---------------------------------------------------------------- barra */
 .barra {
   display: flex;
@@ -148,7 +151,7 @@ code { font-family: var(--mono); font-size: 0.9em; }
   bottom: 0;
   z-index: 5;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--papel);
   border-top: 1px solid var(--linea);
@@ -488,3 +491,74 @@ code { font-family: var(--mono); font-size: 0.9em; }
 .estado .enlace { flex: none; font-size: 14px; }
 .estado .enlace:disabled { opacity: 0.4; }
 .estado--error { color: var(--error); }
+
+.fila--boton:disabled { color: var(--tenue); cursor: default; }
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); padding: 12px var(--margen) 4px; }
+.trio dt { font-size: 13px; color: var(--tenue); }
+.trio dd { font-family: var(--serif); font-variant-numeric: lining-nums; font-size: 16px; white-space: nowrap; }
+.trio__nota { padding: 0 var(--margen) 12px; font-size: 14px; color: var(--tenue); }
+.trio__nota:empty { padding-bottom: 8px; }
+#dist-cifras { border-bottom: 1px solid var(--linea); }
+
+/* ---------------------------------------------------------------- movimientos y edición */
+.vista--movimientos { padding-bottom: 20px; }
+.dia__titulo { padding: 18px var(--margen) 7px; border-bottom: 1px solid var(--linea); }
+.mov {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  column-gap: 16px;
+  width: 100%;
+  min-height: 52px;
+  align-content: center;
+  padding: 9px var(--margen);
+  border-bottom: 1px solid var(--linea);
+  text-align: left;
+}
+.mov:active { background: var(--papel-2); }
+.mov__nombre { min-width: 0; overflow-wrap: anywhere; }
+.mov__monto { font-family: var(--serif); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+.mov__monto--ingreso { color: var(--ingreso); }
+.mov__nota { grid-column: 1 / -1; min-width: 0; font-size: 13px; color: var(--tenue); overflow-wrap: anywhere; }
+.mov--pausado .mov__nombre, .mov--pausado .mov__monto { color: var(--tenue); }
+
+.edicion {
+  display: flex;
+  align-items: baseline;
+  gap: 20px;
+  padding: 6px var(--margen);
+  border-bottom: 1px solid var(--linea);
+  background: var(--papel-2);
+}
+.edicion__titulo { flex: 1; font-size: 15px; }
+.edicion__borrar { color: var(--error); }
+
+/* ---------------------------------------------------------------- formularios */
+.vista--formulario { display: flex; flex-direction: column; padding: 24px var(--margen); }
+.vista--formulario .titulo { margin-bottom: 14px; }
+.vista--formulario .texto { margin-top: 14px; font-size: 14px; }
+.vista--formulario .texto:empty { display: none; }
+.vista--formulario .mensaje-error { margin-top: 14px; }
+.vista--formulario .guardar { margin-top: 20px; background: var(--tinta); color: var(--papel); }
+.linea, .dato { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 54px; border-bottom: 1px solid var(--linea); }
+.linea { color: var(--tenue); font-variant-numeric: tabular-nums; }
+.dato input, .dato select {
+  flex: 1;
+  min-width: 0;
+  height: 53px;
+  border: 0;
+  background: transparent;
+  color: var(--tinta);
+  font: inherit;
+  font-size: 17px;
+  text-align: right;
+  text-align-last: right;
+}
+.dato input:focus, .dato select:focus { outline: none; }
+.dato:focus-within { border-bottom-color: var(--tinta); }
+.dato input::placeholder { color: var(--tenue); opacity: 0.7; }
+.dato input[type="checkbox"] { flex: none; width: 24px; height: 24px; accent-color: var(--tinta); }
+.intro { padding: 24px var(--margen) 18px; }
+.intro .texto { margin-top: 8px; font-size: 15px; }
+.lista-borde { border-top: 1px solid var(--linea); }
+.pie-formulario { display: flex; justify-content: space-between; margin-top: 12px; }

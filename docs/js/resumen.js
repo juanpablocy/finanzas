@@ -2,20 +2,18 @@
 // Guarda la última respuesta de cada mes en el dispositivo: se ve al instante (y sin internet)
 // mientras llega la versión nueva desde el Sheets.
 import { leer, escribir, borrar } from './almacen.js';
-import { llamar, ErrorRed } from './api.js';
+import { llamar } from './api.js';
 import * as cola from './cola.js';
-import { formatearSoles, fechaHoy, etiquetaFecha, isoLocal } from './formato.js';
+import { MESES, vista, clave, alDia, irA } from './mes.js';
+import { pintarCarga } from './carga.js';
+import { formatearSoles } from './formato.js';
 
-const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre',
-  'Octubre', 'Noviembre', 'Diciembre'];
 const MAX_GUARDADOS = 24;
 const SVG = 'http://www.w3.org/2000/svg';
 
 const $ = (id) => document.getElementById(id);
-const mesActual = () => { const [a, m] = fechaHoy().split('-').map(Number); return { anio: a, mes: m }; };
 
 let obtenerConexion = () => null;
-let vista = Object.assign({ elegido: false }, mesActual());
 let abierta = false;
 let turno = 0;          // descarta respuestas de un mes que ya no se está mirando
 let cargando = false;
@@ -23,8 +21,6 @@ let error = null;
 
 export function configurar(opciones) {
   obtenerConexion = opciones.obtenerConexion;
-  $('mes-anterior').addEventListener('click', () => mover(-1));
-  $('mes-siguiente').addEventListener('click', () => mover(1));
   $('resumen-actualizar').addEventListener('click', cargar);
   const g = $('grafico');
   g.addEventListener('click', (e) => elegirDesdeGrafico(e.target));
@@ -37,7 +33,7 @@ export function configurar(opciones) {
 
 export function abrir() {
   abierta = true;
-  if (!vista.elegido) Object.assign(vista, mesActual());
+  alDia();
   cargar();
 }
 
@@ -50,22 +46,10 @@ export function olvidar() {
   turno++;
   cargando = false;
   error = null;
-  vista = Object.assign({ elegido: false }, mesActual());
   borrar('panel');
 }
 
 // ------------------------------------------------------------ mes
-function irA(anio, mes) {
-  const hoy = mesActual();
-  vista = { anio: anio, mes: mes, elegido: anio !== hoy.anio || mes !== hoy.mes };
-  cargar();
-}
-
-function mover(paso) {
-  const n = vista.anio * 12 + (vista.mes - 1) + paso;
-  irA(Math.floor(n / 12), (n % 12) + 1);
-}
-
 function elegirDesdeGrafico(objetivo) {
   const b = objetivo.closest('[data-mes]');
   if (!b) return;
@@ -74,8 +58,7 @@ function elegirDesdeGrafico(objetivo) {
 }
 
 // ------------------------------------------------------------ datos
-const clave = (anio, mes) => anio + '-' + String(mes).padStart(2, '0');
-const guardado = (anio, mes) => leer('panel', {})[clave(anio, mes)] || null;
+export const guardado = (anio, mes) => leer('panel', {})[clave(anio, mes)] || null;
 
 function guardarPanel(datos) {
   const panel = leer('panel', {});
@@ -83,6 +66,23 @@ function guardarPanel(datos) {
   const sobrantes = Object.keys(panel).sort((a, b) => panel[b].hora - panel[a].hora).slice(MAX_GUARDADOS);
   sobrantes.forEach((k) => { delete panel[k]; });
   try { escribir('panel', panel); } catch (e) { /* sin espacio: solo se pierde la copia local */ }
+}
+
+/** Distribución del mes: la que acabas de definir (aunque falte enviarla) o la última recibida. */
+export function distribucionDe(anio, mes) {
+  const c = cola.cambioDe('dist-' + clave(anio, mes));
+  const p = guardado(anio, mes);
+  const d = c ? c.datos : p ? p.datos.resumen : null;
+  return d ? { gastar: d.gastar, ahorrar: d.ahorrar, invertir: d.invertir } : null;
+}
+
+/** Refleja en la copia local una distribución que el servidor ya confirmó. */
+export function aplicarDistribucion(d) {
+  const panel = leer('panel', {});
+  const p = panel[clave(d.anio, d.mes)];
+  if (!p) return;
+  Object.assign(p.datos.resumen, { gastar: d.gastar, ahorrar: d.ahorrar, invertir: d.invertir });
+  try { escribir('panel', panel); } catch (e) { /* se corrige al actualizar */ }
 }
 
 /** La serie de 12 meses más reciente que tengamos de ese año, venga del mes que venga. */
@@ -101,7 +101,7 @@ export async function cargar() {
   pintar();
   try {
     // Primero se envía lo pendiente, para que los totales ya lo incluyan.
-    if (cola.pendientes().length) await cola.sincronizar().catch(() => { /* se avisa abajo como "por enviar" */ });
+    if (cola.porEnviar()) await cola.sincronizar().catch(() => { /* se avisa abajo como "por enviar" */ });
     const r = await llamar(obtenerConexion(), 'dashboard', { anio: anio, mes: mes });
     if (mio !== turno) return;
     guardarPanel({ anio: r.anio, mes: r.mes, resumen: r.resumen, ranking: r.ranking, serie: r.serie });
@@ -119,8 +119,6 @@ export function pintar() {
   const { anio, mes } = vista;
   const panel = guardado(anio, mes);
   const serie = serieDe(anio);
-  $('mes-texto').textContent = MESES[mes - 1] + ' ' + anio;
-  $('mes-siguiente').disabled = anio === mesActual().anio && mes === 12;
   pintarCifras(panel, serie ? serie[mes - 1] : null);
   pintarRanking(panel);
   pintarTendencia(serie);
@@ -128,7 +126,7 @@ export function pintar() {
 }
 
 function pintarCifras(panel, delMes) {
-  const r = panel ? panel.datos.resumen : null;
+  const r = panel ? distribucionDe(vista.anio, vista.mes) : null;
   const recibido = delMes ? delMes.ingresos : null;
   const gastado = delMes ? delMes.gastos : null;
   // Se recalcula con la serie más reciente para que las tres cifras siempre cuadren entre sí.
@@ -141,6 +139,22 @@ function pintarCifras(panel, delMes) {
   if (disponible !== null && disponible < 0) notas.push(apartado > 0 ? 'Te pasaste de lo que recibiste, contando lo apartado.' : 'Gastaste más de lo que recibiste.');
   if (apartado > 0) notas.push('Ya descuenta ' + formatearSoles(apartado) + ' para ahorrar e invertir.');
   $('nota-disponible').textContent = notas.join(' ');
+  pintarDistribucion(r, gastado);
+}
+
+function pintarDistribucion(d, gastado) {
+  const definida = !!d && d.gastar + d.ahorrar + d.invertir > 0;
+  $('dist-cifras').hidden = !definida;
+  $('dist-abrir').disabled = !d;
+  $('dist-abrir').textContent = definida ? 'Cambiar distribución' : 'Repartir el dinero de este mes';
+  if (!definida) return;
+  $('dist-gastar').textContent = formatearSoles(d.gastar);
+  $('dist-ahorrar').textContent = formatearSoles(d.ahorrar);
+  $('dist-invertir').textContent = formatearSoles(d.invertir);
+  const queda = Math.round((d.gastar - gastado) * 100) / 100;
+  $('dist-nota').textContent = d.gastar <= 0 ? '' : queda >= 0
+    ? 'Te quedan ' + formatearSoles(queda) + ' de lo que pensabas gastar.'
+    : 'Te pasaste por ' + formatearSoles(-queda) + ' de lo que pensabas gastar.';
 }
 
 function pintarRanking(panel) {
@@ -197,23 +211,14 @@ function filaTabla(nombre, s, actual) {
 }
 
 function pintarEstado(panel) {
-  const p = $('resumen-estado');
-  const n = cola.pendientes().length;
-  const partes = [];
-  if (cargando) {
-    partes.push('Actualizando…');
-  } else if (error) {
-    partes.push(error instanceof ErrorRed && navigator.onLine === false ? 'Sin conexión a internet.' : error.message);
-    if (panel) partes.push('Estás viendo los datos de ' + momento(panel.hora) + '.');
-  } else if (panel) {
-    partes.push('Actualizado: ' + momento(panel.hora) + '.');
-  }
-  if (!cargando && n) partes.push(n === 1 ? 'Falta enviar 1 movimiento: aún no está sumado aquí.' : 'Falta enviar ' + n + ' movimientos: aún no están sumados aquí.');
-  p.textContent = partes.join(' ');
-  p.classList.toggle('estado--error', !cargando && !!error);
-  const b = $('resumen-actualizar');
-  b.disabled = cargando;
-  b.textContent = error ? 'Reintentar' : 'Actualizar';
+  const n = cola.pendientes().length + cola.cambios().filter((c) => c.accion === 'editar' || c.accion === 'borrar').length;
+  pintarCarga($('resumen-estado'), $('resumen-actualizar'), {
+    cargando: cargando,
+    error: error,
+    hora: panel ? panel.hora : null,
+    nota: n === 0 ? '' : n === 1 ? 'Falta enviar 1 movimiento: aún no está sumado aquí.'
+      : 'Falta enviar ' + n + ' movimientos: aún no están sumados aquí.',
+  });
 }
 
 // ------------------------------------------------------------ gráfico
@@ -289,10 +294,4 @@ function sinMoneda(n) {
 function porcentaje(parte) {
   const p = Math.round(parte * 100);
   return p < 1 ? '<1 %' : p + ' %';
-}
-
-function momento(ms) {
-  const f = new Date(ms);
-  const hora = String(f.getHours()).padStart(2, '0') + ':' + String(f.getMinutes()).padStart(2, '0');
-  return etiquetaFecha(isoLocal(f)).toLowerCase() + ', ' + hora;
 }

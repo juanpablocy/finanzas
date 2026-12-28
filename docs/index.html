@@ -37,8 +37,19 @@
       <span class="aviso__detalle"></span>
     </div>
 
-    <!-- ============ Registrar ============ -->
+    <div class="mes" id="selector-mes" hidden>
+      <button class="mes__flecha" id="mes-anterior" type="button" aria-label="Mes anterior">←</button>
+      <h1 class="mes__texto" id="mes-texto" aria-live="polite"></h1>
+      <button class="mes__flecha" id="mes-siguiente" type="button" aria-label="Mes siguiente">→</button>
+    </div>
+
+    <!-- ============ Registrar (también edita) ============ -->
     <main class="vista vista--registro" id="vista-registro" hidden>
+      <div class="edicion" id="edicion" hidden>
+        <strong class="edicion__titulo">Editar movimiento</strong>
+        <button class="enlace edicion__borrar" id="btn-borrar-mov" type="button">Borrar</button>
+        <button class="enlace" id="btn-cancelar-edicion" type="button">Cancelar</button>
+      </div>
       <div class="tipo" role="radiogroup" aria-label="Tipo de movimiento">
         <button type="button" role="radio" data-tipo="Gasto" aria-checked="true">Gasto</button>
         <button type="button" role="radio" data-tipo="Ingreso" aria-checked="false">Ingreso</button>
@@ -77,14 +88,18 @@
       <button class="guardar" id="btn-guardar" type="button" disabled>Guardar</button>
     </main>
 
+    <!-- ============ Movimientos ============ -->
+    <main class="vista vista--movimientos" id="vista-movimientos" hidden>
+      <p class="fila tenue" id="mov-vacio" hidden></p>
+      <div id="mov-lista"></div>
+      <div class="estado">
+        <p id="mov-estado" role="status"></p>
+        <button class="enlace" id="mov-actualizar" type="button">Actualizar</button>
+      </div>
+    </main>
+
     <!-- ============ Resumen ============ -->
     <main class="vista vista--resumen" id="vista-resumen" hidden>
-      <div class="mes">
-        <button class="mes__flecha" id="mes-anterior" type="button" aria-label="Mes anterior">←</button>
-        <h1 class="mes__texto" id="mes-texto" aria-live="polite"></h1>
-        <button class="mes__flecha" id="mes-siguiente" type="button" aria-label="Mes siguiente">→</button>
-      </div>
-
       <section class="disponible">
         <h2 class="rotulo">Disponible</h2>
         <p class="disponible__cifra"><span class="disponible__moneda">S/</span><span id="cifra-disponible">–</span></p>
@@ -94,6 +109,19 @@
         <div><dt class="rotulo">Recibido</dt><dd id="cifra-recibido">–</dd></div>
         <div><dt class="rotulo">Gastado</dt><dd id="cifra-gastado">–</dd></div>
       </dl>
+
+      <section class="seccion">
+        <h2 class="rotulo">Distribución del mes</h2>
+        <div id="dist-cifras" hidden>
+          <dl class="trio">
+            <div><dt>Gastar</dt><dd id="dist-gastar"></dd></div>
+            <div><dt>Ahorrar</dt><dd id="dist-ahorrar"></dd></div>
+            <div><dt>Invertir</dt><dd id="dist-invertir"></dd></div>
+          </dl>
+          <p class="trio__nota" id="dist-nota"></p>
+        </div>
+        <button class="fila fila--boton" id="dist-abrir" type="button" disabled>Repartir el dinero de este mes</button>
+      </section>
 
       <section class="seccion">
         <h2 class="rotulo">En qué se fue</h2>
@@ -125,6 +153,47 @@
       </div>
     </main>
 
+    <!-- ============ Distribución ============ -->
+    <main class="vista vista--formulario" id="vista-distribucion" hidden>
+      <h1 class="titulo" id="dist-titulo"></h1>
+      <p class="linea"><span>Recibido</span><span id="dist-recibido"></span></p>
+      <label class="dato"><span>Gastar</span><input id="campo-gastar" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00"></label>
+      <label class="dato"><span>Ahorrar</span><input id="campo-ahorrar" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00"></label>
+      <label class="dato"><span>Invertir</span><input id="campo-invertir" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00"></label>
+      <p class="linea" aria-live="polite"><span id="dist-resto-nombre">Sin repartir</span><span id="dist-resto"></span></p>
+      <p class="texto texto--tenue">Lo que pongas en ahorrar e invertir se descuenta de tu Disponible.</p>
+      <p class="mensaje-error" id="dist-error" role="alert" hidden></p>
+      <button class="guardar" id="btn-guardar-dist" type="button">Guardar distribución</button>
+    </main>
+
+    <!-- ============ Recurrentes ============ -->
+    <main class="vista" id="vista-recurrentes" hidden>
+      <div id="rec-panel-lista">
+        <div class="intro">
+          <h1 class="titulo">Gastos recurrentes</h1>
+          <p class="texto texto--tenue">Se anotan solos cada mes, el día que elijas, entre las 6 y las 7 a. m.</p>
+        </div>
+        <div class="lista-borde" id="rec-lista"></div>
+        <button class="fila fila--boton" id="btn-rec-nuevo" type="button" disabled>Agregar gasto recurrente</button>
+        <div class="estado"><p id="rec-estado" role="status"></p></div>
+      </div>
+      <div class="vista--formulario" id="rec-panel-form" hidden>
+        <h1 class="titulo" id="rec-form-titulo"></h1>
+        <label class="dato"><span>Nombre</span><input id="rec-nombre" type="text" maxlength="60" autocomplete="off" autocapitalize="sentences" placeholder="Netflix"></label>
+        <label class="dato"><span>Monto</span><input id="rec-monto" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00"></label>
+        <label class="dato"><span>Categoría</span><select id="rec-categoria"></select></label>
+        <label class="dato"><span>Día del mes</span><select id="rec-dia"></select></label>
+        <label class="dato"><span>Activo</span><input id="rec-activo" type="checkbox"></label>
+        <p class="texto texto--tenue" id="rec-nota-dia" aria-live="polite"></p>
+        <p class="mensaje-error" id="rec-error" role="alert" hidden></p>
+        <button class="guardar" id="btn-rec-guardar" type="button">Guardar</button>
+        <div class="pie-formulario">
+          <button class="enlace" id="btn-rec-cancelar" type="button">Cancelar</button>
+          <button class="enlace edicion__borrar" id="btn-rec-eliminar" type="button">Eliminar</button>
+        </div>
+      </div>
+    </main>
+
     <!-- ============ Conectar ============ -->
     <main class="vista vista--conectar" id="vista-conectar" hidden>
       <h1 class="titulo">Conecta tu Sheets</h1>
@@ -140,6 +209,11 @@
 
     <!-- ============ Ajustes ============ -->
     <main class="vista vista--ajustes" id="vista-ajustes" hidden>
+      <section class="seccion">
+        <h2 class="rotulo">Automático</h2>
+        <button class="fila fila--boton" id="btn-recurrentes" type="button">Gastos recurrentes</button>
+      </section>
+
       <section class="seccion">
         <h2 class="rotulo">Conexión</h2>
         <p class="fila"><span>Web App</span><span class="tenue" id="ajustes-url"></span></p>
@@ -165,12 +239,13 @@
         <h2 class="rotulo">Acerca de</h2>
         <p class="fila"><span>Versión</span><span class="tenue" id="ajustes-version">…</span></p>
         <p class="fila tenue">Tus datos viven en tu Google Sheets. En este dispositivo solo se guardan la conexión,
-          las categorías, lo que falta enviar y una copia de los últimos resúmenes que viste.</p>
+          las categorías, tus gastos recurrentes, lo que falta enviar y una copia de los últimos meses que viste.</p>
       </section>
     </main>
 
     <nav class="nav" id="nav" aria-label="Secciones" hidden>
       <button type="button" data-vista="registro">Registrar</button>
+      <button type="button" data-vista="movimientos">Movimientos</button>
       <button type="button" data-vista="resumen">Resumen</button>
     </nav>
 

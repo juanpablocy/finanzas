@@ -2,13 +2,18 @@
 import { leer, escribir, borrar } from './almacen.js';
 import { llamar, ErrorRed } from './api.js';
 import * as cola from './cola.js';
+import * as mes from './mes.js';
 import * as resumen from './resumen.js';
+import * as movimientos from './movimientos.js';
+import * as plan from './plan.js';
 import { formatearSoles, agruparMiles, fechaHoy, etiquetaFecha, uuid } from './formato.js';
 
 const CATEGORIAS_POR_DEFECTO = ['Compras', 'Comida', 'Transporte', 'Consumibles', 'Entretenimiento',
   'Suscripciones', 'Salud', 'Educación', 'Otros'];
 const FUENTES_POR_DEFECTO = ['Sueldo', 'Propina', 'Otros ingresos'];
 const MAX_ENTEROS = 7;
+const VISTAS = ['registro', 'movimientos', 'resumen', 'distribucion', 'recurrentes', 'conectar', 'ajustes'];
+const PRINCIPALES = ['registro', 'movimientos', 'resumen'];
 
 const $ = (id) => document.getElementById(id);
 const el = {};
@@ -20,6 +25,7 @@ const estado = {
   categoria: null,
   fecha: fechaHoy(),
   fechaElegida: false,
+  editando: null, // { tx, volverA, borrador } mientras se edita un movimiento
 };
 
 const conexion = () => leer('conexion', null);
@@ -29,11 +35,19 @@ function iniciar() {
   ['app', 'btn-sync', 'btn-ajustes', 'aviso', 'monto', 'monto-cifra', 'categorias', 'fecha', 'fecha-texto',
     'contexto', 'teclado', 'btn-guardar', 'conectar-texto', 'conectar-error', 'btn-conectar',
     'btn-cancelar-conexion', 'ajustes-url', 'ajustes-pendientes', 'ajustes-sin-pendientes', 'ajustes-rechazados',
-    'seccion-rechazados', 'btn-sincronizar', 'ajustes-version', 'nav']
+    'seccion-rechazados', 'btn-sincronizar', 'ajustes-version', 'nav', 'edicion', 'selector-mes']
     .forEach((id) => { el[id] = $(id); });
 
-  cola.configurar({ obtenerConexion: conexion, alCambiar: pintarSync });
+  cola.configurar({ obtenerConexion: conexion, alCambiar: pintarSync, alConfirmar: reflejarConfirmado });
+  mes.configurar({ alCambiar: () => (estado.vista === 'movimientos' ? movimientos : resumen).cargar() });
   resumen.configurar({ obtenerConexion: conexion });
+  movimientos.configurar({ obtenerConexion: conexion, alElegir: (tx) => abrirEditor(tx, 'movimientos') });
+  plan.configurar({
+    enviarYAvisar: enviarYAvisar,
+    irA: mostrarVista,
+    actualizarCatalogo: actualizarCatalogo,
+    categorias: () => listaCategorias('Gasto'),
+  });
   enlazarEventos();
   pintarTipo();
   pintarMonto();
@@ -98,7 +112,14 @@ function enlazarEventos() {
     e.preventDefault();
   });
 
-  el['btn-ajustes'].addEventListener('click', () => mostrarVista(estado.vista === 'ajustes' ? estado.vistaPrevia : 'ajustes'));
+  el['btn-ajustes'].addEventListener('click', () => {
+    const volver = { ajustes: estado.vistaPrevia, recurrentes: 'ajustes', distribucion: 'resumen' };
+    mostrarVista(volver[estado.vista] || 'ajustes');
+  });
+  $('btn-recurrentes').addEventListener('click', () => mostrarVista('recurrentes'));
+  $('dist-abrir').addEventListener('click', () => mostrarVista('distribucion'));
+  $('btn-cancelar-edicion').addEventListener('click', () => mostrarVista(estado.editando.volverA));
+  $('btn-borrar-mov').addEventListener('click', borrarMovimiento);
   el.nav.addEventListener('click', (e) => {
     const b = e.target.closest('[data-vista]');
     if (b && b.dataset.vista !== estado.vista) mostrarVista(b.dataset.vista);
@@ -124,6 +145,7 @@ function enlazarEventos() {
     const b = e.target.closest('[data-accion]');
     if (!b) return;
     if (b.dataset.accion === 'reintentar') { cola.reintentarRechazado(b.dataset.id); sincronizarConAviso(); }
+    if (b.dataset.accion === 'corregir') { corregirRechazado(b.dataset.id); return; }
     if (b.dataset.accion === 'descartar') cola.descartarRechazado(b.dataset.id);
     pintarAjustes();
   });
@@ -131,26 +153,32 @@ function enlazarEventos() {
   window.addEventListener('online', sincronizarEnSilencio);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    if (!estado.fechaElegida) { estado.fecha = fechaHoy(); pintarFecha(); }
+    if (!estado.fechaElegida && !estado.editando) { estado.fecha = fechaHoy(); pintarFecha(); }
     if (estado.vista === 'resumen') resumen.abrir(); // también envía lo pendiente
+    else if (estado.vista === 'movimientos') movimientos.abrir();
     else sincronizarEnSilencio();
   });
 }
 
 // ------------------------------------------------------------ vistas
 function mostrarVista(nombre) {
-  if (nombre === 'registro' || nombre === 'resumen') estado.vistaPrevia = nombre;
+  if (nombre !== 'registro') cerrarEditor();
+  const editando = !!estado.editando;
+  if (PRINCIPALES.indexOf(nombre) !== -1 && !editando) estado.vistaPrevia = nombre;
   estado.vista = nombre;
-  ['registro', 'resumen', 'conectar', 'ajustes'].forEach((v) => { $('vista-' + v).hidden = v !== nombre; });
+  VISTAS.forEach((v) => { $('vista-' + v).hidden = v !== nombre; });
   const conectado = !!conexion();
-  el['btn-ajustes'].hidden = nombre === 'conectar';
-  el['btn-ajustes'].textContent = nombre === 'ajustes' ? 'Listo' : 'Ajustes';
+  el['btn-ajustes'].hidden = nombre === 'conectar' || editando;
+  el['btn-ajustes'].textContent = { ajustes: 'Listo', recurrentes: 'Volver', distribucion: 'Cancelar' }[nombre] || 'Ajustes';
+  el.edicion.hidden = !editando;
+  el.app.classList.toggle('app--editando', editando);
+  el['selector-mes'].hidden = nombre !== 'resumen' && nombre !== 'movimientos';
   el['btn-cancelar-conexion'].hidden = !(nombre === 'conectar' && conectado);
   if (nombre === 'conectar') {
     el['conectar-error'].hidden = true;
     el['conectar-texto'].value = '';
   }
-  el.nav.hidden = nombre === 'conectar';
+  el.nav.hidden = nombre === 'conectar' || editando;
   el.nav.querySelectorAll('[data-vista]').forEach((b) => {
     if (b.dataset.vista === nombre) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -158,6 +186,10 @@ function mostrarVista(nombre) {
   if (nombre === 'registro') pintarCategorias();
   if (nombre === 'resumen') resumen.abrir();
   else resumen.cerrar();
+  if (nombre === 'movimientos') movimientos.abrir();
+  else movimientos.cerrar();
+  if (nombre === 'distribucion') plan.abrirDistribucion();
+  if (nombre === 'recurrentes') plan.abrirRecurrentes();
   if (nombre === 'ajustes') pintarAjustes();
   window.scrollTo(0, 0);
 }
@@ -167,7 +199,7 @@ function cambiarTipo(tipo) {
   if (tipo === estado.tipo) return;
   estado.tipo = tipo;
   estado.categoria = null;
-  escribir('tipo', tipo);
+  if (!estado.editando) escribir('tipo', tipo);
   pintarTipo();
   pintarCategorias();
 }
@@ -179,9 +211,9 @@ function pintarTipo() {
   pintarBoton();
 }
 
-function listaCategorias() {
+function listaCategorias(tipo) {
   const cat = leer('catalogo', null);
-  if (estado.tipo === 'Gasto') return cat && cat.categorias && cat.categorias.length ? cat.categorias : CATEGORIAS_POR_DEFECTO;
+  if ((tipo || estado.tipo) === 'Gasto') return cat && cat.categorias && cat.categorias.length ? cat.categorias : CATEGORIAS_POR_DEFECTO;
   return cat && cat.fuentes && cat.fuentes.length ? cat.fuentes : FUENTES_POR_DEFECTO;
 }
 
@@ -246,6 +278,7 @@ function pintarBoton() {
   b.disabled = !puedeGuardar();
   if (montoNumero() === 0) b.textContent = 'Escribe el monto';
   else if (!estado.categoria) b.textContent = estado.tipo === 'Gasto' ? 'Elige la categoría' : 'Elige la fuente';
+  else if (estado.editando) b.textContent = 'Guardar cambios';
   else b.textContent = 'Guardar ' + (estado.tipo === 'Gasto' ? 'gasto' : 'ingreso');
 }
 
@@ -262,6 +295,7 @@ function reiniciarFormulario() {
 
 async function guardar() {
   if (!puedeGuardar()) return;
+  if (estado.editando) { guardarEdicion(); return; }
   const tx = {
     id: uuid(),
     fecha: estado.fecha,
@@ -277,14 +311,21 @@ async function guardar() {
     avisar('No se pudo guardar', 'error', { persistente: true, detalle: 'El dispositivo no permitió guardar: ' + e.message });
     return;
   }
-  const resumen = formatearSoles(tx.monto) + ' · ' + tx.categoria + (tx.fecha !== fechaHoy() ? ' · ' + etiquetaFecha(tx.fecha) : '');
   reiniciarFormulario();
-  avisar('Guardando…', 'neutro', { persistente: true, detalle: resumen });
+  await enviarYAvisar(tx.id, enUnaLinea(tx));
+}
 
+function enUnaLinea(tx) {
+  return formatearSoles(tx.monto) + ' · ' + tx.categoria + (tx.fecha !== fechaHoy() ? ' · ' + etiquetaFecha(tx.fecha) : '');
+}
+
+/** Envía la cola y cuenta qué pasó con ese elemento en particular. */
+async function enviarYAvisar(id, resumen, titulo) {
+  avisar('Guardando…', 'neutro', { persistente: true, detalle: resumen });
   try {
     await cola.sincronizar();
-    const r = cola.estadoDe(tx.id);
-    if (r.estado === 'enviado') avisar('Guardado ✓', 'ok', { detalle: resumen });
+    const r = cola.estadoDe(id);
+    if (r.estado === 'enviado') avisar(titulo || 'Guardado ✓', 'ok', { detalle: resumen });
     else if (r.estado === 'rechazado') avisar('El Sheets no lo aceptó', 'error', { persistente: true, detalle: r.mensaje + ' Revísalo en Ajustes.' });
     else avisar('Guardado en el dispositivo', 'cola', { detalle: resumen + ' · se enviará pronto' });
   } catch (e) {
@@ -298,9 +339,90 @@ async function guardar() {
   }
 }
 
+// ------------------------------------------------------------ editar y borrar
+/** Reutiliza la pantalla de registro. Lo que estabas escribiendo se guarda y vuelve al terminar. */
+function abrirEditor(tx, volverA) {
+  estado.editando = {
+    tx: tx,
+    volverA: volverA,
+    borrador: { tipo: estado.tipo, monto: estado.monto, categoria: estado.categoria, fecha: estado.fecha,
+      fechaElegida: estado.fechaElegida, contexto: el.contexto.value },
+  };
+  ponerFormulario({ tipo: tx.tipo, monto: String(tx.monto), categoria: tx.categoria, fecha: tx.fecha, fechaElegida: true, contexto: tx.contexto || '' });
+  mostrarVista('registro');
+}
+
+function cerrarEditor() {
+  if (!estado.editando) return;
+  const b = estado.editando.borrador;
+  estado.editando = null;
+  if (!b.fechaElegida) b.fecha = fechaHoy();
+  ponerFormulario(b);
+}
+
+function ponerFormulario(f) {
+  ['tipo', 'monto', 'categoria', 'fecha', 'fechaElegida'].forEach((k) => { estado[k] = f[k]; });
+  el.contexto.value = f.contexto;
+  pintarTipo();
+  pintarMonto();
+  pintarCategorias();
+  pintarFecha();
+}
+
+function guardarEdicion() {
+  const { tx: anterior, volverA } = estado.editando;
+  const tx = {
+    id: anterior.id,
+    fecha: estado.fecha,
+    tipo: estado.tipo,
+    categoria: estado.categoria,
+    contexto: el.contexto.value.trim(),
+    monto: montoNumero(),
+    origen: anterior.origen || 'manual',
+  };
+  try {
+    const rechazado = cola.rechazados().find((r) => r.id === tx.id);
+    if (rechazado && !rechazado.accion) cola.encolar(tx); // nunca llegó al Sheets: se envía como nuevo
+    else cola.editar(tx);
+    if (rechazado) cola.descartarRechazado(tx.id);
+  } catch (e) {
+    avisar('No se pudo guardar', 'error', { persistente: true, detalle: 'El dispositivo no permitió guardar: ' + e.message });
+    return;
+  }
+  mostrarVista(volverA);
+  enviarYAvisar(tx.id, enUnaLinea(tx), 'Cambios guardados ✓');
+}
+
+function borrarMovimiento() {
+  const { tx, volverA } = estado.editando;
+  if (!window.confirm('¿Borrar ' + enUnaLinea(tx) + '? No se puede deshacer.')) return;
+  try {
+    const rechazado = cola.rechazados().find((r) => r.id === tx.id);
+    if (!rechazado || rechazado.accion) cola.eliminar(tx);
+    if (rechazado) cola.descartarRechazado(tx.id);
+  } catch (e) {
+    avisar('No se pudo borrar', 'error', { persistente: true, detalle: 'El dispositivo no permitió guardar el cambio: ' + e.message });
+    return;
+  }
+  mostrarVista(volverA);
+  enviarYAvisar(tx.id, enUnaLinea(tx), 'Borrado ✓');
+}
+
+function corregirRechazado(id) {
+  const r = cola.rechazados().find((x) => x.id === id);
+  if (r) abrirEditor(r.accion ? r.tx : r, 'ajustes');
+}
+
+/** El servidor confirmó algo: las copias locales se ponen al día sin esperar a descargarlas de nuevo. */
+function reflejarConfirmado(c) {
+  if (c.accion === 'setDistribucion') resumen.aplicarDistribucion(c.datos);
+  else if (c.accion === 'setRecurrentes') plan.aplicarRecurrentes(c.datos.recurrentes);
+  else movimientos.aplicar(c);
+}
+
 // ------------------------------------------------------------ sincronización
 function sincronizarEnSilencio() {
-  if (!conexion() || !cola.pendientes().length) return;
+  if (!conexion() || !cola.porEnviar()) return;
   cola.sincronizar().catch((e) => {
     if (!(e instanceof ErrorRed)) {
       avisar('No se pudieron enviar los pendientes', 'error', { persistente: true, detalle: e.message });
@@ -309,13 +431,13 @@ function sincronizarEnSilencio() {
 }
 
 async function sincronizarConAviso() {
-  const n = cola.pendientes().length;
+  const n = cola.porEnviar();
   if (!n) {
     if (cola.rechazados().length) mostrarVista('ajustes');
     else avisar('Todo está enviado ✓', 'ok');
     return;
   }
-  avisar('Enviando…', 'neutro', { persistente: true, detalle: n === 1 ? '1 movimiento' : n + ' movimientos' });
+  avisar('Enviando…', 'neutro', { persistente: true, detalle: n === 1 ? '1 cambio' : n + ' cambios' });
   try {
     await cola.sincronizar();
     const rech = cola.rechazados().length;
@@ -330,7 +452,7 @@ async function sincronizarConAviso() {
 function pintarSync() {
   const b = el['btn-sync'];
   if (!b) return;
-  const n = cola.pendientes().length;
+  const n = cola.porEnviar();
   const rech = cola.rechazados().length;
   b.classList.toggle('sync--error', rech > 0);
   if (cola.sincronizando()) b.textContent = 'Enviando…';
@@ -339,6 +461,8 @@ function pintarSync() {
   b.hidden = !(n || rech) || estado.vista === 'conectar';
   if (estado.vista === 'ajustes') pintarAjustes();
   resumen.pintar();
+  movimientos.pintar();
+  if (estado.vista === 'recurrentes') plan.pintarRecurrentes();
 }
 
 // ------------------------------------------------------------ conexión
@@ -375,7 +499,7 @@ async function conectar() {
   boton.textContent = 'Conectando…';
   try {
     await llamar(datos, 'verificar', {});
-    if (anterior && anterior.url !== datos.url) resumen.olvidar(); // otro Sheets: sus datos no se mezclan
+    if (anterior && anterior.url !== datos.url) { resumen.olvidar(); movimientos.olvidar(); borrar('catalogo'); } // otro Sheets: sus datos no se mezclan
     escribir('conexion', { url: datos.url, token: datos.token });
     try { await actualizarCatalogo(); } catch (e) { /* se reintenta al abrir */ }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -394,8 +518,11 @@ async function conectar() {
 }
 
 async function actualizarCatalogo() {
+  const antes = cola.confirmaciones();
   const r = await llamar(conexion(), 'getConfig', {});
-  escribir('catalogo', { categorias: r.categorias, fuentes: r.fuentes, anio: r.anio, actualizado: new Date().toISOString() });
+  // Si mientras tanto se guardó algo, los recurrentes de esta respuesta pueden ser los viejos.
+  const rec = antes === cola.confirmaciones() ? r.recurrentes : leer('catalogo', {}).recurrentes;
+  escribir('catalogo', { categorias: r.categorias, fuentes: r.fuentes, recurrentes: rec, anio: r.anio, actualizado: new Date().toISOString() });
   if (estado.vista === 'registro') pintarCategorias();
   return r;
 }
@@ -411,13 +538,15 @@ async function probarConexion() {
 }
 
 function desconectar() {
-  const n = cola.pendientes().length;
+  const n = cola.porEnviar();
   const pregunta = n
-    ? 'Hay ' + n + ' movimiento(s) sin enviar que se perderán. ¿Desconectar de todas formas?'
+    ? 'Hay ' + n + ' cambio(s) sin enviar que se perderán. ¿Desconectar de todas formas?'
     : '¿Borrar la URL y el token de este dispositivo? Tus datos en el Sheets no se tocan.';
   if (!window.confirm(pregunta)) return;
-  ['conexion', 'catalogo', 'cola', 'rechazados'].forEach(borrar);
+  ['conexion', 'catalogo', 'cola', 'cambios', 'rechazados'].forEach(borrar);
   resumen.olvidar();
+  movimientos.olvidar();
+  mes.reiniciar();
   estado.vistaPrevia = 'registro';
   mostrarVista('conectar');
   pintarSync();
@@ -428,7 +557,7 @@ function pintarAjustes() {
   const c = conexion();
   el['ajustes-url'].textContent = c ? c.url.replace(/^https:\/\/script\.google\.com\/(.*\/)?s\/(.{6}).*(.{4})\/exec$/, '…/s/$2…$3/exec') : '—';
 
-  const pend = cola.pendientes();
+  const pend = cola.pendientes().concat(cola.cambios());
   el['ajustes-sin-pendientes'].hidden = pend.length > 0;
   el['btn-sincronizar'].hidden = pend.length === 0;
   el['ajustes-pendientes'].replaceChildren(...pend.map((tx) => itemLista(tx)));
@@ -442,7 +571,8 @@ function pintarAjustes() {
     motivo.textContent = tx.error;
     const acciones = document.createElement('div');
     acciones.className = 'lista__acciones';
-    [['reintentar', 'Reintentar'], ['descartar', 'Descartar']].forEach(([accion, texto]) => {
+    const corregible = !tx.accion || tx.accion === 'editar';
+    [['corregir', 'Corregir'], ['reintentar', 'Reintentar'], ['descartar', 'Descartar']].slice(corregible ? 0 : 1).forEach(([accion, texto]) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'enlace';
@@ -463,11 +593,19 @@ function pintarAjustes() {
   }
 }
 
-function itemLista(tx) {
+const NOMBRES_CAMBIO = { editar: 'Editar: ', borrar: 'Borrar: ', setDistribucion: 'Distribución del mes', setRecurrentes: 'Gastos recurrentes' };
+
+function itemLista(item) {
+  const tx = item.accion ? item.tx : item;
   const li = document.createElement('li');
   li.className = 'lista__item';
+  if (!tx) { // distribución o recurrentes
+    const d = item.accion === 'setDistribucion' ? ' · ' + mes.MESES[item.datos.mes - 1] + ' ' + item.datos.anio : '';
+    li.textContent = NOMBRES_CAMBIO[item.accion] + d;
+    return li;
+  }
   const izq = document.createElement('span');
-  izq.textContent = etiquetaFecha(tx.fecha) + ' · ' + tx.categoria + (tx.contexto ? ' · ' + tx.contexto : '');
+  izq.textContent = (NOMBRES_CAMBIO[item.accion] || '') + etiquetaFecha(tx.fecha) + ' · ' + tx.categoria + (tx.contexto ? ' · ' + tx.contexto : '');
   const der = document.createElement('span');
   der.className = 'lista__monto' + (tx.tipo === 'Ingreso' ? ' lista__monto--ingreso' : '');
   der.textContent = (tx.tipo === 'Ingreso' ? '+' : '') + formatearSoles(tx.monto);
